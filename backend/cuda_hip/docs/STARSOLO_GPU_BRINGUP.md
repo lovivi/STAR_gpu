@@ -1,4 +1,4 @@
-# STARsolo (`CB_UMI_Simple`) GPU bring-up — status, branches & measurements
+# STARsolo (`CB_UMI_Simple`) GPU bring-up — status, parity fixes & measurements
 
 - **Date**: 2026-12-16
 - **Base**: tag `v0.1.0-cuda-hip-0diff-solo` (upstream commit `c5d6e9b`)
@@ -14,8 +14,10 @@
 | `27d8766` | `test(starsolo)`: 500k GPU parity regression script |
 | `f70bd98` | `perf(se)`: route primary SE `fp=14` outside-window reads into the 32-lane rescue kernel |
 | `e5598cd` | `perf(se)`: raise `fp=13` rescue seed-hit limit for SE to 24576 (matches `fp=14`) |
+| `100a9bc` | `test(parity)`: per-read CPU/GPU mapping-signature dump + helpers |
+| `0f9cdfd` | `fix(parity)`: unify window bounds; route non-exact SE spliced fast paths to CPU |
 
-### What is enabled
+### What is enabled / changed
 
 - `StarMetalPipeline::canRun()` allows only `CB_UMI_Simple` with `readNmates==1 && readNends==2`
   (single-end genome mate + separate R1 barcode read). Other solo types stay on CPU.
@@ -24,97 +26,155 @@
   `needReadDataForOutput` is true for solo so `--outSAMtype None` still binds reads.
 - R1 preprocessing mirrors CPU `readLoad/oneRead` (null termination, `outQSconversionAdd`,
   RNA `qualHist` for `Q30 Bases in RNA read`).
-- Rescue kernel window bound `600000 -> 655360` (GRCh38 default CPU window span). Fixes a real
-  parity miss: `SRR31868843.483785` (612 kb novel intron) was mis-certified as `7S143M`; it now
-  falls back and maps to `31M612035N119M`.
-- Primary SE reads with `fp=14` enter the rescue kernel, and `fp=13` SE reads may carry up to
-  24576 seed hits into rescue. Both changes are exact-path only (no new alignment heuristics).
-- Scripts: `scripts/build_star_gpu.sh` (reproducible patcher+build, mirrors `lan_rebuild_and_test.sh`
-  flags), `scripts/solo500k_check.sh` (500k solo parity regression).
-- Env-gated diagnostics: `GPUBIO_TRACE_READ=<read-name-substring>` prints per-read GPU summary
-  / emitted transcript; `GPUBIO_DIAG_FAST=1` prints rejection buckets.
+- **Window span**: all GPU window bounds / host defaults are unified to the CPU effective
+  default `(winAnchorDistNbins+1)<<winBinNbits = 655360` (primary, rescue, multimap paths and
+  `align_intron_max` / `align_mates_gap_max` defaults). This fixed 6 of the full-3B parity reads
+  whose alternative intron was 500–655 kb. Bulk outputs were unchanged by this fix.
+- **SE spliced fast paths gated for primary STARsolo** (`cert_flags` bit3 =
+  `pSolo.type != 0 && readNmates == 1`): the primary `fast_ok=2/4` unique paths and the rescue
+  kernel's SE spliced-unique path accept a spliced alignment without accounting for contiguous
+  or shifted-splice alternatives that CPU STAR reports. Those paths now return to the exact CPU
+  fallback for primary SE. PE and peOverlap-merged SE paths are unchanged.
+  (This is the parity fix `0f9cdfd`; see section 3 for the read-level evidence.)
+- Kept safe SE hit-rate improvements (`f70bd98`, `e5598cd`): SE `fp=13`/`fp=14` reads with
+  outside-window evidence enter the rescue kernel with a 24576 seed-hit budget, and SE rescued
+  contiguous (`fast_ok=1`) reads still use the fast path. On full 3B this contributes about
+  +4.1M contiguous Tier hits over the pre-rescue baseline while preserving parity.
+- Scripts: `scripts/build_star_gpu.sh` (reproducible patcher+build; `--parity-dump` option),
+  `scripts/solo500k_check.sh` (500k solo parity regression).
+- Diagnostics: `GPUBIO_TRACE_READ=<substring>` per-read fast-path summary;
+  `GPUBIO_DIAG_FAST=1` rejection buckets; optional parity dump (section 4).
 
-## 2. Verification — safe branch
+## 2. Verification — current safe branch
 
 500k STARsolo (`/path/to/scratch/tmp_diag_solo`, 16T, `--outSAMtype None`):
 
 - `Solo.out/Gene/{Summary.csv, raw/*, filtered/*, Features.stats}`, `Barcodes.stats`,
   `UMIperCellSorted.txt`, `SJ.out.tab`, `Log.final.out`: **all byte-identical to vanilla STAR_cpu**.
-- Tier-2/3 hits **310,874 / 500,000 (62.17%)** vs pre-rescue 303,683 (60.74%).
+- Tier-2/3 hits **278,399 / 500,000 (55.68%)** after parity gating. Before gating, unsafe
+  spliced fast paths raised this to 310,874 but failed full-3B parity; see section 3.
 - `nvcc` ptxas: **0 bytes spill stores / loads**.
 
-Bulk regressions after the SE rescue changes:
+Bulk regressions:
 
-- 32MB 2M: `SJ` / `GeneCounts` / `Chimeric` identical; Tier hits **1,821,796**.
-- PRJNA182344 500k PE101 (`SRR628584`): `SJ` / `GeneCounts` / `Log.final` identical; Tier hits **249,928**.
+- 32MB 2M: `SJ` / `GeneCounts` / `Chimeric` identical; Tier hits **1,820,964**.
+- PRJNA182344 500k PE101 (`SRR628584`): `SJ` / `GeneCounts` / `Log.final` identical;
+  Tier hits **249,929**.
 
-Full 3B reads `SRR31868843` (`runs/full_solo_gpu_se3`, 16T, `zcat`, `--outSAMtype None`):
+Full 3B reads `SRR31868843` (16T, `zcat`, `--outSAMtype None`):
 
-- Wall **389.934 s (6m30s)** vs archived vanilla CPU **1366.82 s** → **3.50×**
-  (old CPU-fallback "ours" was 1283.76 s).
-- Metal tier hits **187,056,386 / 300,706,166 (62.21%)**; kernel time 126.4 s;
-  phase: `mapRun=345.2s`, Solo counting **40.3 s**.
-- Parity vs archived CPU is **identical to the pre-rescue GPU baseline**:
-  unique mapped `270,021,607` (+32), multi mapped `11,408,393` (-32),
-  splices total +29 / annotated +13 / GT-AG +29, Summary `Unique Reads in Cells` +7 /
-  `UMIs in Cells` +4, `SJ.out.tab` 35 differing lines. These residuals are **pre-existing**
-  (present with `a6d42b8` before the SE rescue work); rescue changes introduced none.
-- No raw CPU `Solo.out` matrix was archived for the 3B run (only Summary/SJ/Log), so a strict
-  full raw-matrix 0-DIFF proof still needs a CPU full rerun (~23 min).
+- Production build `runs/full_solo_gpu_final` (`STAR_cuda_solo_final`, no parity dump):
+  wall **446.184 s (7m26s)** → **3.06× vs archived vanilla CPU 1366.82 s**;
+  `PhaseTimer`: `mapRun=397.6s`, Solo counting 43.5s; GPU_SM avg 32.01%, VRAM max 32.4 GiB.
+- Tier-2/3 hits **167,130,183 / 300,706,166 (55.58%)**, all contiguous (`contig=167,130,183`,
+  `sjdb=0`, `novel=0`) after the spliced-path gates.
+- **Per-read parity vs CPU path** (`runs/full_parity_gpu_fb2` dump vs `runs/parity/full_cpu.bin`
+  from `runs/full_parity_cpu`, 300,706,166 reads): **0 differences** (0 nTr, 0 unmap, 0 sig).
+  All `Solo.out/Gene` files (including raw and filtered matrices), `SJ.out.tab` and
+  `Summary.csv` are byte-identical between GPU and the CPU path.
+- **Vs archived vanilla CPU**: Summary and all Solo outputs match the CPU path; the only
+  differences are 3 pre-existing CPU-path reads (`P1-4`): unique +3 (`270,021,578` vs
+  `270,021,575`), multi −3 (`11,408,422` vs `11,408,425`), splices Total +3, GT/AG +3,
+  `SJ.out.tab` 3 lines (`chr17:314779-316847` and `chr17:315201-316877`). These are not
+  introduced by the GPU fast paths (our `--useMetal No` CPU path has the same 3), and are the
+  known `apply_stitch_opts.py` pruning residual documented in handover issue P1-4.
+- **Direct vanilla-CPU raw validation**: a fresh full `STAR_cpu` raw run (`runs/full_cpu_vanilla`,
+  wall 1440.94 s) produces byte-identical `Solo.out/Gene` (Summary, raw/filtered barcodes,
+  features and matrices, Features.stats), `Barcodes.stats` and `UMIperCellSorted.txt` to
+  `runs/full_solo_gpu_final`; only the above 3-read SJ/Log shift remains. So full raw Solo output
+  is **0-DIFF vs vanilla CPU**, with the known 3-read P1-4 residual confined to SJ/Log.
 
-## 3. Experimental branch: primary SE multi-window certifier
+## 3. Root-cause evidence for the parity fix (`0f9cdfd`)
 
-`exp/se-primary-certifier` (commits `2b233ba` + experiment commit) wires the existing
-`star_mmp_certify_se_multimap_warp_kernel` into primary SE batches (it was previously used only
-for peOverlap-merged SE reads), adds a `cert_flags` bit3 mode, and suppresses spliced unique
-winners / unconsumed `fast_ok=5` outputs while measuring.
+Full-3B per-read dump comparison between the pre-fix safe branch (`e5598cd`) and the CPU path
+found **36 differing reads** (`runs/parity/full_cpu_vs_safe.diff.tsv`):
 
-- 500k solo: Tier hits **338,083 (67.62%)**, 500k Solo/SJ/Log parity PASS.
-- Full 3B: **377.834 s (3.62×)**, Tier hits **202,942,594 (67.48%)**.
-- Full parity vs CPU **regresses**: unique `270,022,175` (+600), multi `11,408,002` (-423),
-  unmapped-too-short `18,658,159` (-177), `SJ.out.tab` 101 differing lines; Summary
-  `Unique Reads in Cells` -1 / `UMIs in Cells` +4.
-- 10M-read subset differential (CPU vs GPU SAM, `runs/sub10m/`): 20 reads change NH (unique vs multi)
-  and 6 reads appear only in GPU output (CPU unmapped); 92 primary tuples differ in total.
-  Many GPU-only/better alignments are **reference-validated real alignments CPU STAR does not
-  report** (e.g. `SRR31868843.4140611`: GPU `chr9:22999581 150M AS142/NM3` vs CPU best `AS124`;
-  reference check confirms 3 mismatches). Others are reads where CPU finds a second/low-score
-  locus that the SE certifier does not keep.
-- Conclusion: the SE multi-window certifier finds extra true loci beyond CPU STAR's seed/window
-  heuristics; it is not parity-safe for strict STAR 2.7.11b output. Do not merge until candidate
-  generation is gated to CPU-compatible seeds/windows (or the acceptance criterion for Solo
-  is relaxed).
+- 29 multi→unique and 7 unique→unique alignment changes.
+- 6 reads differ only because their CPU alternative introns are 500–655 kb
+  (window-unification fix).
+- 24 reads were certified unique by the **primary SE spliced fast paths** (`fast_ok=2/4`) while
+  CPU reports a contiguous or shifted-splice alternative (score within `rt_mm_range`); examples:
+  `SRR31868843.32402814`, `.121031837`, `.138140304`, `.122957085`, `.123470136`.
+- 6 reads were certified unique by the **rescue kernel's SE spliced path**
+  (`fast_ok=2` with high-bit `fast_pad`): `.32402814`, `.177919884`, `.122957085`,
+  `.123470136`, `.294214109`.
+- Gating those two SE spliced-unique paths (plus window unification) leaves **0 GPU-vs-CPU-path
+  read differences** on the full 3B and on the 36-read candidate set
+  (`runs/parity/candidates`, extracted read pairs; CPU/GPU SAM identical).
+- The remaining 3 differences vs vanilla CPU are entirely on the CPU path and predate this work
+  (same in old `ours`); Summary/raw matrix are unaffected.
 
-## 4. Useful commands
+Performance/coverage cost of the gating: Tier-2/3 hits fall from 62.2% (safe pre-gate) to
+55.6%, and full wall rises from ~390 s to ~446 s (run-to-run cache variance ~±15 s). Recovering
+these spliced hits safely requires adding contiguous/shifted-alternative checks to the spliced
+certifiers (see Open follow-ups).
+
+**Historical experimental branch** (`exp/se-primary-certifier`, `2b233ba` + `b23b16f`): wiring the
+existing SE multi-window certifier into primary SE raised hit rate to 67.6% (500k: 338,083) and
+full wall to 377.8 s, but full parity regressed to unique +600 / multi −423 / SJ 101 lines
+(additional CPU-missed real loci and isoform differences; reference-validated example
+`SRR31868843.4140611` GPU chr9:22999581 150M AS142/NM3 vs CPU best AS124). It remains unmerged;
+subsequent work showed that SE spliced certification itself needed parity gating, so this branch
+is preserved only as evidence.
+
+## 4. Parity-dump tooling and commands
 
 ```bash
-# rebuild current branch from *.orig snapshots (CUDA backend + STAR)
-bash backend/cuda_hip/scripts/build_star_gpu.sh --force-cuda --output STAR_cuda_solo_safe
+# normal build (no instrumentation)
+bash backend/cuda_hip/scripts/build_star_gpu.sh --force-cuda --output STAR_cuda_solo_final
 
-# 500k STARsolo parity regression (vs archived vanilla CPU)
-bash backend/cuda_hip/scripts/solo500k_check.sh /path/to/STAR_gpu/STAR_cuda_solo_safe mytag
+# diagnostic build (per-read CPU/GPU mapping signature dump)
+bash backend/cuda_hip/scripts/build_star_gpu.sh --force-cuda --parity-dump \
+    --output STAR_cuda_solo_pdump
 
-# full 3B (data already cached on NVMe); use GPUBIO_DIAG_FAST=1 for fast-path buckets
-GPUBIO_CUDA_TIER=full ./STAR_cuda_solo_safe --runThreadN 16 --genomeDir grch38/idx \
+# run with dump, both paths
+GPUBIO_DIFF_DUMP=runs/parity/full_gpu.bin GPUBIO_DIFF_READS=300706167 \
+  ./STAR_cuda_solo_pdump <same STAR options> --useMetal Yes
+GPUBIO_DIFF_DUMP=runs/parity/full_cpu.bin GPUBIO_DIFF_READS=300706167 \
+  ./STAR_cuda_solo_pdump <same STAR options> --useMetal No
+
+# compare (streams 16-byte records indexed by ReadAlign::iReadAll)
+python3 backend/cuda_hip/scripts/compare_diff_dump.py \
+  --cpu runs/parity/full_cpu.bin --gpu runs/parity/full_gpu.bin \
+  --reads 300706167 --out-prefix runs/parity/full_cpu_vs_gpu
+```
+
+The dump records `{nTr, unmap, sig}` per read; `sig` is an order-insensitive hash of Chr, Str,
+gStart, gLength, nExons and exon coordinates. The record layout, hooks and compare semantics
+are documented in `include/gpubio_diff_dump.h`, `scripts/apply_parity_dump.py` and
+`scripts/compare_diff_dump.py`. Normal builds call `apply_parity_dump.py --restore`, so
+`star_gpu/source` is left clean.
+
+```bash
+# 500k STARsolo parity regression
+bash backend/cuda_hip/scripts/solo500k_check.sh /path/to/STAR_gpu/STAR_cuda_solo_final mytag
+
+# full 3B
+GPUBIO_CUDA_TIER=full ./STAR_cuda_solo_final --runThreadN 16 --genomeDir grch38/idx \
   --readFilesIn /path/to/scratch/bench_solo_SRR31868843/fq/SRR31868843_2.fastq.gz \
                 /path/to/scratch/bench_solo_SRR31868843/fq/SRR31868843_1.fastq.gz \
   --readFilesCommand zcat --soloType CB_UMI_Simple --soloCBlen 16 --soloUMIlen 12 \
   --soloBarcodeReadLength 0 --soloCBwhitelist /path/to/um_scrna/ref/3M-february-2018.txt \
-  --outSAMtype None --useMetal Yes --outFileNamePrefix runs/full_solo_gpu_se3/
+  --outSAMtype None --useMetal Yes --outFileNamePrefix runs/full_solo_gpu_final/
 ```
 
-Run artifacts: `runs/full_solo_gpu1` (pre-rescue baseline, w/ telemetry),
-`runs/full_solo_gpu_se3` (safe branch full), `runs/full_solo_gpu_se5`/`se6` (experimental full),
-`runs/sub10m/` (10M differential CPU/GPU SAM), `runs/solo500k/` (per-iteration diagnostics).
+Artifacts: `runs/full_solo_gpu_final` (current prod full), `runs/full_parity_gpu_fb2` (gated
+full + dump), `runs/full_parity_cpu` (CPU-path full + dump), `runs/parity/` (dump files,
+diff lists, 36-read candidate set), `runs/full_cpu_vanilla` (vanilla CPU raw baseline),
+`runs/solo500k/` (per-iteration diagnostics), `runs/sub10m/` (10M differential SAM).
 
 ## 5. Open follow-ups
 
-1. Pre-existing full-3B GPU/CPU parity residuals (32 unique flips, 35 SJ lines, Summary +7/+4).
-   These come from the GPU's broader alignment/seed search vs CPU STAR; same class as the
-   experimental SE certifier differences, but much smaller. A full CPU raw rerun + per-read
-   differential is needed for strict 0-DIFF certification.
-2. Optional parity-safe variant of the primary SE certifier (filter seeds/windows to CPU-legal
-   candidates) — see `exp/se-primary-certifier` and `runs/sub10m/flip_names.txt`.
-3. Remaining SE hit-rate work: rescue reject codes 20/21/22 and no-anchor reads; consumer-side
-   cost (`fb_pe_stitch`, RNA `qualHist`, I/O) is now the dominant wall-time component.
-4. AMD HIP revalidation of the post-`c5d6e9b` changes.
+1. **Strict vanilla-CPU 0-DIFF (P1-4, 3 reads)**: the remaining `unique +3` / `SJ` 3-line
+   difference comes from the CPU-side `apply_stitch_opts.py` pruning upper bounds (not GPU fast
+   paths). Fixing it requires extracting/analyzing those chr17 reads and tightening/reverting
+   the relevant pruning bound. Summary/raw matrices are already unaffected.
+2. **Recover safe spliced hit rate**: add explicit contiguous/shifted-splice alternative checks
+   (or an exact fallback verifier) to the primary and rescue SE spliced certifiers, then
+   re-enable; currently gated for parity (~20M full-3B hits / ~6.6 pp and ~50 s wall are on the
+   table). Any re-enable must pass the full-3B per-read dump + Summary/SJ/Log gates.
+3. **AMD ROCm/HIP**: no `hipcc`/ROCm device is available on this host, so the post-`c5d6e9b`
+   solo changes have not been rebuilt on RX 7900 XTX. The changed kernels use portable `gb_*`
+   primitives only; run `scripts/vps_hip_final_verify.sh` on the AMD host.
+4. The `exp/se-primary-certifier` branch stays unmerged; any future CPU-compatible SE multi-locus
+   work must also update the spliced parity checks above.
