@@ -351,3 +351,47 @@ diagnostics), `runs/sub10m/` (10M differential SAM).
    work must also update the spliced parity checks above.
 4. The dominance-prune fix (`8dadb7a`) is conservative; if profiling shows CPU fallback cost
    from fewer prunes, refine `sw_dom_pruned` with an exact state key rather than reverting it.
+
+## 6. pi follow-up optimization review (2026-12-17, final `8ffb564` baseline)
+
+Prompt/response saved under `runs/parity/pi_neon_opt_prompt.md` and
+`runs/parity/pi_neon_opt_response.md` (Google Gemini 4 Neon, high thinking, no tools).
+Current delivered baseline: full 3B `370–388 s` (3.5–3.9× CPU), 500k solo `7.78 s`
+(4.13×), 32MB bulk `2.91 s` (4.10×), PRJNA500k `6.08 s` (5.48×), TAIR `47.83 s`
+(3.03×); all strict 0-DIFF.
+
+Pi's ranking of remaining opportunities:
+
+1. **Thread/straggler check (D1)** — pi inferred only ~10–12 effective CPU
+   threads from the stale `10T_ms` diagnostic label and 500k thread-time/wall ratio.
+   Code check: actual consumer count is `nWorkers = max(1, P.runThreadN) = 16`
+   (15 pthreads + main, `StarMetalPipeline.cpp` worker loop), with **dynamic
+   64-read atomic work-stealing** already in place. The `10T_ms` label is stale.
+   Still worth checking per-batch straggler tail, but expected gain is much lower
+   than pi's 20–45 s estimate.
+2. **Route B — reclaim high-`n_a` `unique_contig` on GPU** (`fp20/21/13 c0`):
+   pi's main algorithm suggestion. 500k diagnostics put these at ~6.6% of reads
+   but ~36% of fallback CPU time (~95–108 s scaled wall). Key hypothesis: outside
+   window counting may include non-anchor seeds (`Nrep > winAnchorMultimapNmax=50`);
+   strict STAR anchor rule (`Nrep <= 50` creates windows) plus exact 1D ungapped
+   scoring of outside anchor windows may reclaim most `unique_contig` cases. Single-
+   diagonal windows can be scored exactly (150 bp max-subarray on `G[d..d+L-1]`);
+   multi-diagonal windows conservatively fall back to CPU. Pi estimates **50–80 s**
+   wall improvement (3B → ~300–330 s, 4.4–5×) at medium effort/risk. First collect:
+   failure-branch counts for fp20/21/13 c0, `n_anchor_win` percentiles (`Nrep<=50`),
+   single-vs-multi-diagonal outside window ratio, and `S_best - max_out_ungapped`
+   distribution.
+3. **Route A — CPU `stitch3_se` safe acceleration** (~61% of fallback CPU time):
+   exact single-diagonal window score skip against GPU-provided lower bound
+   `S_lower - multimapRange`, and AVX2 `extendAlign`; pi estimates 35–60 s alone,
+   but only 15–30 s after Route B; medium effort/risk.
+4. **Route C — recovering SE spliced fast hits (~6.6 pp)** is **not worth it** before
+   AMD: those reads are mostly low-`n_a` (~15–25 s wall) and carry high splice/tie
+   parity risk.
+5. **I/O / GPU kernel** improvements have ~0 wall gain (producer/gpu waits are
+   already tiny; CPU consumer dominates).
+
+Pi's delivery advice: freeze/tag current `8ffb564` for AMD validation now; do not
+block AMD for another round. If a 1–3 day window exists, spend 30–60 min on the
+Route B diagnostics first; implement only Route B (anchor-only outside windows +
+exact single-diagonal scoring) if the data supports it, otherwise ship current.
