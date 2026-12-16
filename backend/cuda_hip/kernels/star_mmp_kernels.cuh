@@ -2745,6 +2745,14 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
         const gb_u64 read_off = gb_u64(read_offsets[r_idx]);
         const SeedPiece* seed_in = pieces_flat + gb_u64(r_idx) * gb_u64(params.max_seeds_per_read);
 
+        // P0-1 fix: Phase 2b can add additional outside-window diagonals; all
+        // unused slots must hold a sentinel so the atomic dedup below knows
+        // which slots are free. 640 u64 = 5 KB shared, 20 stores/lane.
+        for (gb_u32 ii = lane; ii < 64U * 2U * 5U; ii += 32U) {
+            (&s_ow_hitg[0][0][0])[ii] = ~0ULL;
+        };
+        __syncthreads();
+
         auto mark_ow_cov = [&](gb_u32 r0, gb_u32 r1) {
             if (r0 >= 320U || r1 <= r0) return;
             if (r1 > 320U) r1 = 320U;
@@ -3039,6 +3047,32 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
         const gb_u64 min_ow1  = s_min_ow1, max_ow1 = s_max_ow1;
         const gb_u64 ow_mask0 = s_ow_mask0, ow_mask1 = s_ow_mask1;
 
+        // P0-1 fix: Phase 2b must dedup against diagonals already added by
+        // earlier Phase 2b seeds as well as the Phase 2a base set.  The old
+        // code only checked base_n (Phase 2a), so repeated hits from nrep>50
+        // seeds on one diagonal could inflate c0 to >=6 and trigger a false
+        // fp21 reject.  Use atomic CAS on the (5-slot) shared list; slots
+        // [base_n..4] are pre-initialised to ~0ULL above.  Returns hit_ge6.
+        auto add_p2b_diag = [&](gb_u32 w, gb_u32 nf, gb_u64 dg) -> bool {
+            gb_u32 base_n = gb_u32(s_ow_p2a[w][nf]);
+            if (base_n > 5U) { atomicOr(&s_ow_cnt[w][nf], 8U); return true; }
+            for (gb_u32 d = 0U; d < base_n; ++d) {
+                if (s_ow_hitg[w][nf][d] == dg) return false;
+            };
+            for (gb_u32 sl = base_n; sl < 5U; ++sl) {
+                unsigned long long oldv = atomicCAS(
+                    reinterpret_cast<unsigned long long*>(&s_ow_hitg[w][nf][sl]),
+                    0xFFFFFFFFFFFFFFFFULL, static_cast<unsigned long long>(dg));
+                if (oldv == 0xFFFFFFFFFFFFFFFFULL) {
+                    atomicAdd(&s_ow_cnt[w][nf], 1U);
+                    return false;
+                };
+                if (oldv == static_cast<unsigned long long>(dg)) return false;
+            };
+            atomicOr(&s_ow_cnt[w][nf], 8U);
+            return true;
+        };
+
         // Phase 2b: 32x coalesced scan of ALL nrep > 50 seeds with dead-window early-exit
         for (gb_u32 p = 0U; p < sum.n_p; ++p) {
             if ((s_cnts[2] & 15U) != 0U) break;
@@ -3082,26 +3116,15 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
                                     pg + 1000000ULL >= s_out_g[w] && pg <= s_out_g[w] + 1000000ULL) {
                                     if (!marked_p2b && plen >= 15ULL) { mark_ow_cov(gb_u32(pr0), gb_u32(pr0 + plen)); marked_p2b = true; }
                                     gb_u32 nf = is_se ? 0U : f_idx;
-                                    gb_u32 base_n = gb_u32(s_ow_p2a[w][nf]);
-                                    bool matched_known = false;
-                                    if (valid_d && base_n <= 5U) {
-                                        for (gb_u32 d = 0U; d < base_n; ++d) {
-                                            if (s_ow_hitg[w][nf][d] == diag_g) { matched_known = true; break; }
-                                        }
-                                    }
-                                    if (!matched_known) {
-                                        bool hit_ge6 = false;
-                                        if (valid_d && base_n < 5U) {
-                                            gb_u32 prev_c = atomicAdd(&s_ow_cnt[w][nf], 1U);
-                                            if (prev_c < 5U) s_ow_hitg[w][nf][prev_c] = diag_g;
-                                            else hit_ge6 = true;
-                                        } else {
-                                            atomicOr(&s_ow_cnt[w][nf], 8U);
-                                            hit_ge6 = true;
-                                        }
-                                        if (hit_ge6 && (is_se || s_ow_cnt[w][1U - nf] >= 6U)) {
-                                            atomicOr(&s_cnts[2], 8U);
-                                        }
+                                    bool hit_ge6 = false;
+                                    if (valid_d) {
+                                        hit_ge6 = add_p2b_diag(w, nf, diag_g);
+                                    } else {
+                                        atomicOr(&s_ow_cnt[w][nf], 8U);
+                                        hit_ge6 = true;
+                                    };
+                                    if (hit_ge6 && (is_se || s_ow_cnt[w][1U - nf] >= 6U)) {
+                                        atomicOr(&s_cnts[2], 8U);
                                     }
                                 }
                             }
@@ -3136,26 +3159,15 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
                                 if (hit_d || hit_a) {
                                     if (plen >= 15ULL) mark_ow_cov(gb_u32(pr0), gb_u32(pr0 + plen));
                                     gb_u32 nf = is_se ? 0U : f_idx;
-                                    gb_u32 base_n = gb_u32(s_ow_p2a[w][nf]);
                                     auto push_p2b_diag = [&](bool ok_dg, gb_u64 dg) {
-                                        bool mk = false;
-                                        if (ok_dg && base_n <= 5U) {
-                                            for (gb_u32 d = 0U; d < base_n; ++d) {
-                                                if (s_ow_hitg[w][nf][d] == dg) { mk = true; break; }
-                                            }
-                                        }
-                                        if (!mk) {
-                                            bool hit_ge6 = false;
-                                            if (ok_dg && base_n < 5U) {
-                                                gb_u32 prev_c = atomicAdd(&s_ow_cnt[w][nf], 1U);
-                                                if (prev_c < 5U) s_ow_hitg[w][nf][prev_c] = dg;
-                                                else hit_ge6 = true;
-                                            } else {
-                                                atomicOr(&s_ow_cnt[w][nf], 8U);
-                                                hit_ge6 = true;
-                                            }
-                                            if (hit_ge6 && (is_se || s_ow_cnt[w][1U - nf] >= 6U)) atomicOr(&s_cnts[2], 8U);
-                                        }
+                                        bool hit_ge6 = false;
+                                        if (ok_dg) {
+                                            hit_ge6 = add_p2b_diag(w, nf, dg);
+                                        } else {
+                                            atomicOr(&s_ow_cnt[w][nf], 8U);
+                                            hit_ge6 = true;
+                                        };
+                                        if (hit_ge6 && (is_se || s_ow_cnt[w][1U - nf] >= 6U)) atomicOr(&s_cnts[2], 8U);
                                     };
                                     if (hit_d) push_p2b_diag(ok_dd, dd_g);
                                     if (hit_a) push_p2b_diag(ok_da, da_g);
