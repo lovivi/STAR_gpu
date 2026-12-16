@@ -6,18 +6,22 @@
 # Mirrors the flags of backend/cuda_hip/scripts/lan_rebuild_and_test.sh (CUDA 12.0, zlib-ng if built).
 #
 # Usage:
-#   build_star_gpu.sh [--force-cuda] [--output <binary-name>]
+#   build_star_gpu.sh [--force-cuda] [--parity-dump] [--output <binary-name>]
 #
 # --force-cuda      rebuild cuda_hip_align_backend.o even if sources/flags are unchanged
+# --parity-dump     add env-gated per-read mapping signature dump (GPUBIO_DIFF_DUMP /
+#                   GPUBIO_DIFF_READS); see backend/cuda_hip/include/gpubio_diff_dump.h
 # --output NAME     binary name under the workspace root (default: STAR_cuda_s15)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 OUT_BIN="STAR_cuda_s15"
 FORCE_CUDA=0
+PARITY_DUMP=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --force-cuda) FORCE_CUDA=1 ;;
+    --parity-dump) PARITY_DUMP=1 ;;
     --output) OUT_BIN="${2:?missing output name}"; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -32,6 +36,12 @@ echo "[1/4] Applying source patches (from *.orig snapshots)"
 python3 backend/cuda_hip/star_bridge/apply_p2_e2e_opts.py star_gpu/source/StarMetalPipeline.cpp
 python3 backend/cuda_hip/star_bridge/apply_stitch_opts.py star_gpu/source
 python3 backend/cuda_hip/star_bridge/apply_x86_avx2_seqfuns.py star_gpu/source/SequenceFuns.cpp
+if [ "$PARITY_DUMP" -eq 1 ]; then
+  python3 backend/cuda_hip/scripts/apply_parity_dump.py star_gpu/source
+else
+  python3 backend/cuda_hip/scripts/apply_parity_dump.py star_gpu/source --restore
+fi
+echo "[1/4] parity_dump=$PARITY_DUMP"
 
 echo "[2/4] Building CUDA backend"
 LIB="$ROOT/build_cuda/libgpubio_cuda_hip_backend.a"
