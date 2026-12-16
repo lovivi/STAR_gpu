@@ -258,7 +258,10 @@ static inline bool sw_dom_pruned(uint iA, uint nA, int Score, uint tR2, uint tG2
         SwDomEntry& e = tl_sw_dom[(idx + probe) & kSwDomMask];
         if (e.gen == gen) {
             if (e.key == k) {
-                if (Score + margin < e.bestScore && tr.nMM >= e.bestMM && (noExonCap || tr.nExons >= e.bestExons)) {
+                // P1-4 fix: also require current nExons >= cached bestExons even when MAX_N_EXONS
+                // is not binding; otherwise a fewer-exon prefix (which can still extend to a
+                // tied valid alignment) is pruned by a multi-exon cached prefix.
+                if (Score + margin < e.bestScore && tr.nMM >= e.bestMM && tr.nExons >= e.bestExons) {
                     return true;
                 }
                 if (prefixValid && Score > e.bestScore && tr.nMM <= e.bestMM && (noExonCap || tr.nExons <= e.bestExons)) {
