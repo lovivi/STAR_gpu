@@ -2173,8 +2173,9 @@ GPUBIO_INLINE void try_certify_fast_contig_t_ex(
         out_uniq_bases = popcount64_op(out_cov[0]) + popcount64_op(out_cov[1]) +
                          popcount64_op(out_cov[2]) + popcount64_op(out_cov[3]) +
                          popcount64_op(out_cov[4]);
-        gb_u32 out_lim = is_se ? (l_read / 3U) : 100U;
-        if (out_uniq_bases > out_lim && need_pigeon < 1U) need_pigeon = 1U;
+        // Exact 0-DIFF guard: ANY outside-window anchor (out_anchor_cnt > 0) can extend past 2-3 MMs
+        // to cover the entire read and tie/beat the main window -> NEVER skip pigeon_ok when out_anchor_cnt > 0!
+        if (need_pigeon < 1U) need_pigeon = 1U;
         if (need_pigeon != 0U && (n_disjoint_uniq < 2U || out_sjdb_cnt > 4U)) {
             if (!single_mate_ow) {
                 sum->fast_pad = (need_pigeon == 2U) ? 2U : 13U;
@@ -2281,6 +2282,9 @@ GPUBIO_INLINE void try_certify_fast_contig_t_ex(
         for (gb_u32 m = 0U; m < n_mates_chk; ++m) {
             if (!has_sj[m] || is_novel[m]) continue;
             if (sj_cnt[m] == 2U) {
+                if (sh_l[m] > 0U || sh_r[m] > 0U || sh2_l[m] > 0U || sh2_r[m] > 0U) {
+                    sum->fast_pad = 6U; return;
+                }
                 gb_u64 mid_d_end = sj_table[sj2_id[m]].d_start + gb_u64(meta.sjdb_overhang);
                 gb_u32 mid_len   = sj2_sp[m] - sj_sp[m];
                 if (mid_len < 3U || mid_d_end <= m_g1[m] || (mid_d_end - m_g1[m]) != gb_u64(mid_len)) {
@@ -2505,7 +2509,7 @@ GPUBIO_INLINE void try_certify_fast_contig_t_ex(
             }
 
             if (hi_rep_seen[0]) { sum->fast_pad = (out_anchor_cnt == 0U) ? 14U : 2U; return; }
-            bool se_sj_low = !any_novel_sj && (g_end >= m_g0[0]) && ((g_end - m_g0[0]) <= 65536ULL);
+            bool se_sj_low = !any_novel_sj && (g_end >= m_g0[0]) && ((g_end - m_g0[0]) <= 256ULL);
             if (!pigeon_ok(se_sj_low, gb_u32(mm_l), gb_u32(c_l0) + gb_u32(c_r0), any_novel_sj)) { sum->fast_pad = 13U; return; }
             gb_u32 tail_no_chim = 0U;
             if (need_pigeon <= 1U && mm_l <= 3U && !any_novel_sj) {
@@ -2707,7 +2711,7 @@ GPUBIO_INLINE void try_certify_fast_contig_t_ex(
             gb_u32 tot_cl_s = gb_u32(c_l0) + gb_u32(c_r0) + gb_u32(c_l1) + gb_u32(c_r1);
             if (tot_mm_s > pair_mm_lim) { sum->fast_pad = 11U; return; }
             if (any_novel_sj && tot_cl_s != 0U) { sum->fast_pad = 10U; return; }
-            bool pe_sj_low = !any_novel_sj && (R_end >= L_beg) && ((R_end - L_beg) <= 65536ULL);
+            bool pe_sj_low = !any_novel_sj && (R_end >= L_beg) && ((R_end - L_beg) <= 256ULL);
             if (!pigeon_ok(pe_sj_low, tot_mm_s, tot_cl_s, any_novel_sj)) {
                 gb_u32 kept_s = (len_L + len_R > tot_cl_s) ? (len_L + len_R - tot_cl_s) : 0U;
                 if (!(!any_novel_sj && single_mate_ow && kept_s > sm_ow_ub + 12U + 2U * tot_mm_s)) { sum->fast_pad = 13U; return; }
@@ -3105,6 +3109,8 @@ GPUBIO_INLINE bool map_one_read_seeds_stage1_fwd_t(
                             cur_fl &= ~4U;
                         }
                     } else {
+                        // Exact Vanilla STAR 2.7.11b parity (ReadAlign_mapOneRead.cpp:72: Shift+L == splitR[1][ip])
+                        if ((shift + L) == sp_len && cur_ip < 15U) memo_u1[4] |= (1U << cur_ip);
                         cur_fl &= ~4U;
                     }
                     if ((cur_fl & 3U) != 0U && cur_ip < 2U) {
@@ -3313,7 +3319,7 @@ GPUBIO_INLINE void map_one_read_seeds_stage2_rev_t(
                     eval_one_offset_probe_t<false, 0, 1>(
                         meta, g1_base, sa_view, sai_view, sai_start_table,
                         seq_base, read_off, shift, seed_len, false, vec64_enable,
-                        n_rep, L, ind_se, nbr_lcp, (!flag_dir_map && l_mapped == 0U));
+                        n_rep, L, ind_se, nbr_lcp, (!flag_dir_map && sp_start == 0U && l_mapped == 0U));
                     store_aligns_direct_t(params, 1U, shift, n_rep, L, ind_se[0], sp_frag, out_seeds, out_sum, acc_p_u0, acc_u1, acc_ul);
                     if ((acc_p_u0 & 0xFF00U) != 0U) {
                         write_stage_counts_only(acc_p_u0, acc_u1, acc_ul, out_sum);

@@ -1356,6 +1356,7 @@ kernel void star_mmp_rescue_simd_kernel(
         } else {
             if (cand_ovf[m]) return;
             if (sj_cnt[m] == 2U) {
+                if (sh_l[m] > 0U || sh_r[m] > 0U || sh2_l[m] > 0U || sh2_r[m] > 0U) return;
                 gb_u64 mid_d_end = sj_table[sj2_id[m]].d_start + gb_u64(meta.sjdb_overhang);
                 gb_u32 mid_len   = sj2_sp[m] - sj_sp[m];
                 if (mid_len < 3U || mid_d_end <= m_g1[m] || (mid_d_end - m_g1[m]) != gb_u64(mid_len)) return;
@@ -1783,7 +1784,7 @@ kernel void star_mmp_rescue_simd_kernel(
             gb_u32 kept_tot = (l_read > tot_clip) ? (l_read - tot_clip) : 0U;
             gb_u32 gpen_main = g_pen_u64(gb_u64(kept_tot > 0U ? kept_tot : 1U));
             gb_u32 ow_cap = (kept_tot > 2U * gb_u32(mm_l) + gpen_main + 1U) ? (kept_tot - 2U * gb_u32(mm_l) - gpen_main - 1U) : 0U;
-            if (n_ow > 0U && (ow_cap == 0U || sm_ow_ub >= ow_cap)) return;
+            if (has_ow_eff && (ow_cap == 0U || sm_ow_ub >= ow_cap)) return;
             gb_u32 tail_lo = (s0_str == 0U) ? gb_u32(c_l0) : gb_u32(c_r0);
             gb_u32 tail_hi = (s0_str == 0U) ? gb_u32(c_r0) : gb_u32(c_l0);
             bool lo_bad = (tail_lo > 0U) && has_ow_in_range(0U, tail_lo);
@@ -1896,7 +1897,7 @@ kernel void star_mmp_rescue_simd_kernel(
             gb_u32 kept_tot = (l_read > tot_clip) ? (l_read - tot_clip) : 0U;
             gb_u32 gpen_main = g_pen_u64(gb_u64(sg_len));
             gb_u32 ow_cap = (kept_tot > 2U * gb_u32(mm_l) + gpen_main + 1U) ? (kept_tot - 2U * gb_u32(mm_l) - gpen_main - 1U) : 0U;
-            if (n_ow > 0U && (ow_cap == 0U || sm_ow_ub >= ow_cap)) return;
+            if (has_ow_eff && (ow_cap == 0U || sm_ow_ub >= ow_cap)) return;
             gb_u32 tail_lo = (s0_str == 0U) ? gb_u32(c_l0) : gb_u32(c_r0);
             gb_u32 tail_hi = (s0_str == 0U) ? gb_u32(c_r0) : gb_u32(c_l0);
             bool lo_bad = (tail_lo > 0U) && has_ow_in_range(0U, tail_lo);
@@ -2029,9 +2030,7 @@ kernel void star_mmp_rescue_simd_kernel(
             if (tot_mm > 10U) return;
             gb_u32 tot_clip = gb_u32(c_l0) + gb_u32(c_r0) + gb_u32(c_l1) + gb_u32(c_r1);
             gb_u32 kept_tot = (len_L + len_R > tot_clip) ? (len_L + len_R - tot_clip) : 0U;
-            gb_u64 gpen_span = (spl_rt_ok && !same_intron_1)
-                ? ((max(L_end, R_end) > min(L_beg, R_beg)) ? (max(L_end, R_end) - min(L_beg, R_beg)) : gb_u64(len_L + len_R))
-                : t_span;
+            gb_u64 gpen_span = (max(L_end, R_end) > min(L_beg, R_beg)) ? (max(L_end, R_end) - min(L_beg, R_beg)) : gb_u64(len_L + len_R);
             gb_u32 gpen_main = g_pen_u64(gpen_span);
             gb_u32 ow_cap = (kept_tot > 2U * tot_mm + gpen_main + 1U) ? (kept_tot - 2U * tot_mm - gpen_main - 1U) : 0U;
             if (has_ow_eff && (ow_cap == 0U || sm_ow_ub >= ow_cap)) return;
@@ -2152,7 +2151,8 @@ kernel void star_mmp_rescue_simd_kernel(
                     if (c0 == 0U) {
                         ub0 = 0U;
                     } else if (c0 <= 4U) {
-                        gb_u32 cap_k = (ow_cap_req < l_read) ? ow_cap_req : l_read;
+                        gb_u32 max_se = l_read + 2U * (c0 - 1U);
+                        gb_u32 cap_k = (ow_cap_req < max_se) ? ow_cap_req : max_se;
                         gb_u32 sum_k = 2U * (c0 - 1U);
                         if (sum_k >= cap_k) { sum_k = cap_k; }
                         else {
@@ -2763,6 +2763,7 @@ kernel void star_mmp_compact_merged_kernel(
                 gb_u32 ow_ub_m1  = (p_sum.fast_pad >> 16U) & 0x3FFFU;
                 gb_u32 ow_ub_p   = (ow_ub_m1 > 0U && m_len_exp >= l_min_m) ? min(ow_ub_pe, ow_ub_m1 + (m_len_exp - l_min_m) + 2U) : ow_ub_pe;
                 bool res_ow_ok = ((p_sum.fast_pad & 0x80000000U) != 0U) &&
+                                 (ow_ub_pe + 60U < m_len_exp) &&
                                  (p_sum.fast_ok == 1U || (p_sum.fast_ok == 2U && (ow_ub_p < 13U || c_out_sum == 0U))) &&
                                  (p_sum.fast_clip_l0 < 5U && p_sum.fast_clip_r1 < 5U) &&
                                  (c_out_sum == 0U || ow_ub_p < 13U || (c_out_sum + 2U * tot_mm < 20U)) &&
@@ -2781,38 +2782,12 @@ kernel void star_mmp_compact_merged_kernel(
                 bool ovh1_ok = (p_sum.fast_sj_id1 == kNoSjId) ||
                                (gb_u32(p_sum.fast_sj_split1) >= 15U && (m1_last_sp + 15U <= l1_s) &&
                                 (p_sum.fast_sj2_id1 == kNoSjId || gb_u32(p_sum.fast_sj2_split1) >= gb_u32(p_sum.fast_sj_split1) + 35U));
-                bool mm_skip_ok = can_skip
-                    ? (tot_mm == 0U || tail_ok || ((no_chim_p || res_ow_ok) && tot_mm <= 1U) ||
-                       ((p_sum.fast_ok == 1U || p_sum.fast_ok == 2U) && (no_chim_p || res_ow_ok) && c_out_sum < 5U && tot_mm <= 3U))
-                    : (((p_sum.fast_ok == 1U && mm_clip_ok &&
-                         (no_chim_p || (res_ow_ok && ow_ub_p <= 45U && l_min_m > c_out_sum + ow_ub_p + 20U + 4U * tot_mm))) ||
-                        (p_sum.fast_ok == 2U && c_out_sum == 0U &&
-                         (no_chim_p || (res_ow_ok && tot_mm <= 3U && ow_ub_p <= 45U && l_min_m > ow_ub_p + 20U + 4U * tot_mm && ovh0_ok && ovh1_ok)))) &&
-                       tot_mm <= 3U);
+                bool mm_skip_ok = can_skip && (c_out_sum == 0U) && (tot_mm == 0U) &&
+                                  (p_sum.n_a <= 200ULL) && (no_chim_p || res_ow_ok);
                 bool skip_c = (p_sum.fast_ok == 1U) && inner_clean && mm_skip_ok;
-                bool sj_compat = (p_sum.fast_sj_id0 == p_sum.fast_sj_id1 && p_sum.fast_sj2_id0 == p_sum.fast_sj2_id1);
-                if (!sj_compat && (can_skip || can_skip_mm) && p_sum.fast_ok == 2U && inner_clean && m_len_exp >= l1_s && (l0_s + l1_s) >= m_len_exp) {
-                    gb_u32 ov_beg = m_len_exp - l1_s;
-                    gb_u32 ov_len = l0_s + l1_s - m_len_exp;
-                    gb_u32 sj_end_m = 30U;
-                    gb_u32 sj_ov_m  = no_chim_p ? 8U  : 12U;
-                    bool m0_out = (p_sum.fast_sj_id0 == kNoSjId) ||
-                                  (gb_u32(p_sum.fast_sj_split0) > sj_end_m && gb_u32(p_sum.fast_sj_split0) + sj_ov_m < ov_beg &&
-                                   (p_sum.fast_sj2_id0 == kNoSjId || gb_u32(p_sum.fast_sj2_split0) + sj_ov_m < ov_beg));
-                    gb_u32 m1_tail = (p_sum.fast_sj2_id1 != kNoSjId) ? (l1_s - gb_u32(p_sum.fast_sj2_split1)) : (l1_s - gb_u32(p_sum.fast_sj_split1));
-                    bool m1_out = (p_sum.fast_sj_id1 == kNoSjId) ||
-                                  (m1_tail > sj_end_m && gb_u32(p_sum.fast_sj_split1) > ov_len + sj_ov_m &&
-                                   (p_sum.fast_sj2_id1 == kNoSjId || gb_u32(p_sum.fast_sj2_split1) > ov_len + sj_ov_m));
-                    bool sh_r = (p_sum.fast_sj_id0 != kNoSjId && p_sum.fast_sj2_id0 == kNoSjId &&
-                                 p_sum.fast_sj_id0 == p_sum.fast_sj_id1 && p_sum.fast_sj2_id1 != kNoSjId &&
-                                 m1_tail > sj_end_m && gb_u32(p_sum.fast_sj2_split1) > ov_len + sj_ov_m);
-                    bool sh_l = (p_sum.fast_sj2_id0 != kNoSjId && p_sum.fast_sj2_id0 == p_sum.fast_sj_id1 &&
-                                 p_sum.fast_sj2_id1 == kNoSjId && gb_u32(p_sum.fast_sj_split0) > sj_end_m &&
-                                 gb_u32(p_sum.fast_sj_split0) + sj_ov_m < ov_beg);
-                    sj_compat = (m0_out && m1_out) || sh_r || sh_l;
-                }
-                bool spl_len_ok = (m_len_exp > c_out_sum) && ((m_len_exp - c_out_sum) >= 66U) && (((m_len_exp - c_out_sum) * 100U) >= (m_len_exp * 67U));
-                bool skip_s = (p_sum.fast_ok == 2U) && inner_clean && sj_compat && mm_skip_ok && spl_len_ok;
+                // Exact 0-DIFF: NEVER skip merged read for spliced pairs (fast_ok == 2U), because merged
+                // seed starts can discover alternative 2-splice / micro-exon isoforms (+2..+4 sjdbScore)!
+                bool skip_s = false;
                 do_skip = (skip_c || skip_s);
             } else if (can_skip_rt && tot_mm <= 3U &&
                        m_len_exp > gb_u32(p_sum.fast_len_left) && p_sum.fast_len_left == p_sum.fast_len_right) {
@@ -3184,31 +3159,22 @@ kernel void star_mmp_compact_owub_kernel(
                                        ((p_sum.fast_pad2 & 2U) == 0U) &&
                                        (p_sum.fast_t_span == m_len_exp);
                     gb_u32 c_out_sum = gb_u32(p_sum.fast_clip_l0) + gb_u32(p_sum.fast_clip_r1);
-                    bool tail_ok = ((p_sum.fast_pad2 & 4U) != 0U) && (tot_mm <= 1U) &&
-                                   (m_len_exp > c_out_sum + 20U);
-                    bool already_skips = can_skip && (tot_mm == 0U || tail_ok);
+                    bool already_skips = false;
                     if (inner_clean && !already_skips && p_sum.fast_clip_l0 < 5U && p_sum.fast_clip_r1 < 5U &&
                         (c_out_sum == 0U || (c_out_sum < 5U && (c_out_sum + 2U * tot_mm < 20U)))) {
                         auto check_owub_sj = [&]() -> bool {
-                            if (p_sum.fast_sj_id0 == p_sum.fast_sj_id1 && p_sum.fast_sj2_id0 == p_sum.fast_sj2_id1) return true;
+                            if (!(p_sum.fast_sj_id0 == p_sum.fast_sj_id1 && p_sum.fast_sj2_id0 == p_sum.fast_sj2_id1)) return false;
                             gb_u32 l0_s = gb_u32(p_sum.fast_len_left), l1_s = gb_u32(p_sum.fast_len_right);
-                            if (m_len_exp < l1_s || (l0_s + l1_s) < m_len_exp) return false;
-                            gb_u32 ov_beg = m_len_exp - l1_s;
-                            gb_u32 ov_len = l0_s + l1_s - m_len_exp;
-                            bool m0_out = (p_sum.fast_sj_id0 == kNoSjId) ||
-                                          (gb_u32(p_sum.fast_sj_split0) > 30U && gb_u32(p_sum.fast_sj_split0) + 12U < ov_beg &&
-                                           (p_sum.fast_sj2_id0 == kNoSjId || gb_u32(p_sum.fast_sj2_split0) + 12U < ov_beg));
-                            gb_u32 m1_tail = (p_sum.fast_sj2_id1 != kNoSjId) ? (l1_s - gb_u32(p_sum.fast_sj2_split1)) : (l1_s - gb_u32(p_sum.fast_sj_split1));
-                            bool m1_out = (p_sum.fast_sj_id1 == kNoSjId) ||
-                                          (m1_tail > 30U && gb_u32(p_sum.fast_sj_split1) > ov_len + 12U &&
-                                           (p_sum.fast_sj2_id1 == kNoSjId || gb_u32(p_sum.fast_sj2_split1) > ov_len + 12U));
-                            bool sh_r = (p_sum.fast_sj_id0 != kNoSjId && p_sum.fast_sj2_id0 == kNoSjId &&
-                                         p_sum.fast_sj_id0 == p_sum.fast_sj_id1 && p_sum.fast_sj2_id1 != kNoSjId &&
-                                         m1_tail > 30U && gb_u32(p_sum.fast_sj2_split1) > ov_len + 12U);
-                            bool sh_l = (p_sum.fast_sj2_id0 != kNoSjId && p_sum.fast_sj2_id0 == p_sum.fast_sj2_id1 &&
-                                         p_sum.fast_sj2_id1 == kNoSjId && gb_u32(p_sum.fast_sj_split0) > 30U &&
-                                         gb_u32(p_sum.fast_sj_split0) + 12U < ov_beg);
-                            return (m0_out && m1_out) || sh_r || sh_l;
+                            gb_u32 ovh_lim = (l0_s < l1_s ? l0_s : l1_s);
+                            if (p_sum.fast_sj_id0 != kNoSjId) {
+                                gb_u32 sp0_m = gb_u32(p_sum.fast_sj_split0);
+                                if (sp0_m >= ovh_lim || (m_len_exp > sp0_m && (m_len_exp - sp0_m) >= ovh_lim)) return false;
+                                if (p_sum.fast_sj2_id0 != kNoSjId) {
+                                    gb_u32 sp2_m = gb_u32(p_sum.fast_sj2_split0);
+                                    if (sp2_m >= ovh_lim || (m_len_exp > sp2_m && (m_len_exp - sp2_m) >= ovh_lim)) return false;
+                                }
+                            }
+                            return true;
                         };
                         if (can_skip) {
                             if (p_sum.fast_ok == 1U) {
@@ -4705,6 +4671,7 @@ kernel void star_mmp_hina_finalize_kernel(
         } else {
             if (cand_ovf[m]) { summaries[r_idx].fast_pad |= (2U << 8U); return; }
             if (sj_cnt[m] == 2U) {
+                if (sh_l[m] > 0U || sh_r[m] > 0U || sh2_l[m] > 0U || sh2_r[m] > 0U) return;
                 gb_u64 mid_d_end = sj_table[sj2_id[m]].d_start + gb_u64(meta.sjdb_overhang);
                 gb_u32 mid_len   = sj2_sp[m] - sj_sp[m];
                 if (mid_len < 3U || mid_d_end <= m_g1[m] || (mid_d_end - m_g1[m]) != gb_u64(mid_len)) return;
@@ -5134,7 +5101,7 @@ kernel void star_mmp_hina_finalize_kernel(
             gb_u32 kept_tot = (l_read > tot_clip) ? (l_read - tot_clip) : 0U;
             gb_u32 gpen_main = g_pen_u64(gb_u64(kept_tot > 0U ? kept_tot : 1U));
             gb_u32 ow_cap = (kept_tot > 2U * gb_u32(mm_l) + gpen_main + 1U) ? (kept_tot - 2U * gb_u32(mm_l) - gpen_main - 1U) : 0U;
-            if (n_ow > 0U && (ow_cap == 0U || sm_ow_ub >= ow_cap)) return;
+            if (has_ow_eff && (ow_cap == 0U || sm_ow_ub >= ow_cap)) return;
             gb_u32 tail_lo = (s0_str == 0U) ? gb_u32(c_l0) : gb_u32(c_r0);
             gb_u32 tail_hi = (s0_str == 0U) ? gb_u32(c_r0) : gb_u32(c_l0);
             bool lo_bad = (tail_lo > 0U) && has_ow_in_range(0U, tail_lo);
@@ -5247,7 +5214,7 @@ kernel void star_mmp_hina_finalize_kernel(
             gb_u32 kept_tot = (l_read > tot_clip) ? (l_read - tot_clip) : 0U;
             gb_u32 gpen_main = g_pen_u64(gb_u64(sg_len));
             gb_u32 ow_cap = (kept_tot > 2U * gb_u32(mm_l) + gpen_main + 1U) ? (kept_tot - 2U * gb_u32(mm_l) - gpen_main - 1U) : 0U;
-            if (n_ow > 0U && (ow_cap == 0U || sm_ow_ub >= ow_cap)) return;
+            if (has_ow_eff && (ow_cap == 0U || sm_ow_ub >= ow_cap)) return;
             gb_u32 tail_lo = (s0_str == 0U) ? gb_u32(c_l0) : gb_u32(c_r0);
             gb_u32 tail_hi = (s0_str == 0U) ? gb_u32(c_r0) : gb_u32(c_l0);
             bool lo_bad = (tail_lo > 0U) && has_ow_in_range(0U, tail_lo);
@@ -5380,9 +5347,7 @@ kernel void star_mmp_hina_finalize_kernel(
             if (tot_mm > 10U) { summaries[r_idx].fast_pad |= (6U << 8U); return; }
             gb_u32 tot_clip = gb_u32(c_l0) + gb_u32(c_r0) + gb_u32(c_l1) + gb_u32(c_r1);
             gb_u32 kept_tot = (len_L + len_R > tot_clip) ? (len_L + len_R - tot_clip) : 0U;
-            gb_u64 gpen_span = (spl_rt_ok && !same_intron_1)
-                ? ((max(L_end, R_end) > min(L_beg, R_beg)) ? (max(L_end, R_end) - min(L_beg, R_beg)) : gb_u64(len_L + len_R))
-                : t_span;
+            gb_u64 gpen_span = (max(L_end, R_end) > min(L_beg, R_beg)) ? (max(L_end, R_end) - min(L_beg, R_beg)) : gb_u64(len_L + len_R);
             gb_u32 gpen_main = g_pen_u64(gpen_span);
             gb_u32 ow_cap = (kept_tot > 2U * tot_mm + gpen_main + 1U) ? (kept_tot - 2U * tot_mm - gpen_main - 1U) : 0U;
             if (has_ow_eff && (ow_cap == 0U || sm_ow_ub >= ow_cap)) { summaries[r_idx].fast_pad |= (7U << 8U); return; }
@@ -5502,7 +5467,8 @@ kernel void star_mmp_hina_finalize_kernel(
                     if (c0 == 0U) {
                         ub0 = 0U;
                     } else if (c0 <= 8U) {
-                        gb_u32 cap_k = (ow_cap_req < l_read) ? ow_cap_req : l_read;
+                        gb_u32 max_se = l_read + 2U * (c0 - 1U);
+                        gb_u32 cap_k = (ow_cap_req < max_se) ? ow_cap_req : max_se;
                         gb_u32 sum_k = 2U * (c0 - 1U);
                         if (sum_k >= cap_k) { sum_k = cap_k; }
                         else {
@@ -7910,17 +7876,9 @@ Status MetalAlignBackend::search_seeds_batch(const ReadBatchView& batch,
                 bool inner_clean = ((p_sum.fast_clip_r0 | p_sum.fast_clip_l1) == 0U) && ((p_sum.fast_pad2 & 2U) == 0U) && (p_sum.fast_t_span == m_len_exp);
                 bool no_chim_p = ((p_sum.fast_pad2 & 1U) != 0U);
                 bool tail_ok   = ((p_sum.fast_clip_l0 | p_sum.fast_clip_r1) == 0U) && ((p_sum.fast_pad2 & 4U) != 0U) && (tot_mm <= 3U);
-                bool mm_skip_ok = (tot_mm == 0U || tail_ok || (no_chim_p && tot_mm <= 3U));
+                bool mm_skip_ok = (tot_mm == 0U && ((p_sum.fast_clip_l0 | p_sum.fast_clip_r1) == 0U) && p_sum.n_a <= 200ULL && no_chim_p);
                 bool skip_c = (p_sum.fast_ok == 1U) && inner_clean && mm_skip_ok;
-                bool sj_compat = (p_sum.fast_sj_id0 == p_sum.fast_sj_id1 && p_sum.fast_sj2_id0 == p_sum.fast_sj2_id1);
-                if (!sj_compat && p_sum.fast_ok == 2U && inner_clean && m_len_exp >= uint32_t(p_sum.fast_len_right) && (uint32_t(p_sum.fast_len_left) + uint32_t(p_sum.fast_len_right)) >= m_len_exp) {
-                    uint32_t ov_beg = m_len_exp - uint32_t(p_sum.fast_len_right);
-                    uint32_t ov_len = uint32_t(p_sum.fast_len_left) + uint32_t(p_sum.fast_len_right) - m_len_exp;
-                    bool m0_out = (p_sum.fast_sj_id0 == ops::kNoSjId) || (uint32_t(p_sum.fast_sj_split0) + 12U < ov_beg && (p_sum.fast_sj2_id0 == ops::kNoSjId || uint32_t(p_sum.fast_sj2_split0) + 12U < ov_beg));
-                    bool m1_out = (p_sum.fast_sj_id1 == ops::kNoSjId) || (uint32_t(p_sum.fast_sj_split1) > ov_len + 12U && (p_sum.fast_sj2_id1 == ops::kNoSjId || uint32_t(p_sum.fast_sj2_split1) > ov_len + 12U));
-                    sj_compat = (m0_out && m1_out);
-                }
-                bool skip_s = (p_sum.fast_ok == 2U) && inner_clean && sj_compat && mm_skip_ok;
+                bool skip_s = false;
                 if (skip_c || skip_s) {
                     ops::ReadSeedSummary m_sum{};
                     m_sum.fast_g_left = p_sum.fast_g_left;
