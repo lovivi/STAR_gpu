@@ -1580,7 +1580,7 @@ kernel void star_mmp_rescue_simd_kernel(
                                     gb_u32 tot_sp_pen = left_pen + cur_r_pen + mp + extra_log2;
                                     if (tot_sp_pen <= thr_sp) {
                                         bool ovh5 = (sp >= 5U && sp + 5U <= m_len);
-                                        gb_u32 req_m = (!exact_ok) ? 2U : ((extra_log2 == 0U && mp != 8U) ? 4U : 3U);
+                                        gb_u32 req_m = 2U;
                                         gb_u32 nov_pen = tot_sp_pen + (exact_ok ? (2U * n_repl_sjdb) : 0U);
                                         if ((ovh5 && (mp == 0U || cur_r_mm == 0U) && ((mp == 8U && nov_pen <= thr_sp) || (mp != 8U && nov_pen + req_m <= thr_sp))) ||
                                             is_sjdb_annotated(sj_table, meta.sjdb_n, meta.sjdb_overhang, gl_sp + gb_u64(sp), acc_g0 + gb_u64(sp)))
@@ -1695,7 +1695,7 @@ kernel void star_mmp_rescue_simd_kernel(
                                     gb_u32 tot_sp_pen = right_pen + cur_l_pen + mp + extra_log2;
                                     if (tot_sp_pen <= thr_sp) {
                                         bool ovh5 = (sp >= 5U && sp + 5U <= m_len);
-                                        gb_u32 req_m = (!exact_ok) ? 2U : ((extra_log2 == 0U && mp != 8U) ? 4U : 3U);
+                                        gb_u32 req_m = 2U;
                                         gb_u32 nov_pen = tot_sp_pen + (exact_ok ? (2U * n_repl_sjdb) : 0U);
                                         if ((ovh5 && (mp == 0U || cur_l_mm == 0U) && ((mp == 8U && nov_pen <= thr_sp) || (mp != 8U && nov_pen + req_m <= thr_sp))) ||
                                             is_sjdb_annotated(sj_table, meta.sjdb_n, meta.sjdb_overhang, don_g0 + gb_u64(sp), gl_sp + gb_u64(sp)))
@@ -4897,7 +4897,7 @@ kernel void star_mmp_hina_finalize_kernel(
                                     gb_u32 tot_sp_pen = left_pen + cur_r_pen + mp + extra_log2;
                                     if (tot_sp_pen <= thr_sp) {
                                         bool ovh5 = (sp >= 5U && sp + 5U <= m_len);
-                                        gb_u32 req_m = (!exact_ok) ? 2U : ((extra_log2 == 0U && mp != 8U) ? 4U : 3U);
+                                        gb_u32 req_m = 2U;
                                         gb_u32 nov_pen = tot_sp_pen + (exact_ok ? (2U * n_repl_sjdb) : 0U);
                                         if ((ovh5 && (mp == 0U || cur_r_mm == 0U) && ((mp == 8U && nov_pen <= thr_sp) || (mp != 8U && nov_pen + req_m <= thr_sp))) ||
                                             is_sjdb_annotated(sj_table, meta.sjdb_n, meta.sjdb_overhang, gl_sp + gb_u64(sp), acc_g0 + gb_u64(sp)))
@@ -5012,7 +5012,7 @@ kernel void star_mmp_hina_finalize_kernel(
                                     gb_u32 tot_sp_pen = right_pen + cur_l_pen + mp + extra_log2;
                                     if (tot_sp_pen <= thr_sp) {
                                         bool ovh5 = (sp >= 5U && sp + 5U <= m_len);
-                                        gb_u32 req_m = (!exact_ok) ? 2U : ((extra_log2 == 0U && mp != 8U) ? 4U : 3U);
+                                        gb_u32 req_m = 2U;
                                         gb_u32 nov_pen = tot_sp_pen + (exact_ok ? (2U * n_repl_sjdb) : 0U);
                                         if ((ovh5 && (mp == 0U || cur_l_mm == 0U) && ((mp == 8U && nov_pen <= thr_sp) || (mp != 8U && nov_pen + req_m <= thr_sp))) ||
                                             is_sjdb_annotated(sj_table, meta.sjdb_n, meta.sjdb_overhang, don_g0 + gb_u64(sp), gl_sp + gb_u64(sp)))
