@@ -73,11 +73,11 @@ struct SeedSearchParams {
     // Runtime STAR filter/alignment parameters (default to STAR 2.7.11b defaults)
     gb_u32 out_filter_multimap_score_range = 1U;
     gb_u32 align_sjdb_overhang_min         = 3U;
-    gb_u32 align_intron_max                = 500000U;
-    gb_u32 align_mates_gap_max             = 500000U;
+    gb_u32 align_intron_max                = 655360U;
+    gb_u32 align_mates_gap_max             = 655360U;
     gb_u32 chim_nonchim_score_drop_min     = 20U;
     gb_u32 chim_segment_min                = 15U;
-    gb_u32 cert_flags                      = 0U; // bit0: intronMotif, bit1: non-default sjStitchMM, bit2: splicedMateMapLmin>0
+    gb_u32 cert_flags                      = 0U; // bit0: intronMotif, bit1: non-default sjStitchMM, bit2: splicedMateMapLmin>0, bit3: STARsolo primary SE
 };
 
 struct SeedSlot16 {
@@ -1654,7 +1654,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE bool scan_novel_canonical_split(
 {
     if (m_len < 24U || g1_off <= g0) return false;
     gb_u64 Del = g1_off - g0;
-    if (Del < 21ULL || Del > 500000ULL) return false;
+    if (Del < 21ULL || Del > 655360ULL) return false;
     if (g1_off + gb_u64(m_len) > sj_lim) return false;
     if (r_min0 >= r_min1 || r_max0 >= r_max1) return false;
     if (gb_u32(r_max0) > gb_u32(r_min1) + 12U) return false;
@@ -1734,8 +1734,8 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
 {
     if (sum.overflow != 0U || sum.n_p == 0U || sum.n_p > 64U) { sum.fast_pad = 1U; return; }
     const gb_u32 rt_sjdb_ov_min = (params.align_sjdb_overhang_min > 0U) ? params.align_sjdb_overhang_min : 3U;
-    const gb_u64 rt_intron_max  = (params.align_intron_max > 0U) ? gb_u64(params.align_intron_max) : 500000ULL;
-    const gb_u64 rt_mgap_max    = (params.align_mates_gap_max > 0U) ? gb_u64(params.align_mates_gap_max) : 500000ULL;
+    const gb_u64 rt_intron_max  = (params.align_intron_max > 0U) ? gb_u64(params.align_intron_max) : 655360ULL;
+    const gb_u64 rt_mgap_max    = (params.align_mates_gap_max > 0U) ? gb_u64(params.align_mates_gap_max) : 655360ULL;
     const int    rt_mm_range    = (params.out_filter_multimap_score_range > 0U) ? int(params.out_filter_multimap_score_range) : 1;
     const bool   rt_need_strand = (params.cert_flags & 1U) != 0U;
     const bool   rt_nondef_sjmm = (params.cert_flags & 2U) != 0U;
@@ -1880,7 +1880,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
                 if (valid_loc) {
                     bool merged = false;
                     for (gb_u32 ci = 0U; ci < c_cnt; ++ci) {
-                        if (c_str[ci] == pst && g_loc + 500000ULL >= c_g[ci] && g_loc <= c_g[ci] + 500000ULL) {
+                        if (c_str[ci] == pst && g_loc + 655360ULL >= c_g[ci] && g_loc <= c_g[ci] + 655360ULL) {
                             merged = true; break;
                         }
                     }
@@ -1920,7 +1920,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
                         }
                         if (!valid_loc) continue;
                         for (gb_u32 ci = 0U; ci < c_cnt; ++ci) {
-                            if (c_str[ci] == pst && g_loc + 500000ULL >= c_g[ci] && g_loc <= c_g[ci] + 500000ULL) {
+                            if (c_str[ci] == pst && g_loc + 655360ULL >= c_g[ci] && g_loc <= c_g[ci] + 655360ULL) {
                                 mate_hit_mask |= (1U << ci);
                             }
                         }
@@ -1969,7 +1969,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
         gb_u32 f = fr & 1U;
         if (out_win_ovf[f]) return;
         for (gb_u32 oi = 0U; oi < out_win_n[f]; ++oi) {
-            if (out_win_s[f][oi] == gb_u8(st) && gpos + 500000ULL >= out_win_g[f][oi] && gpos <= out_win_g[f][oi] + 500000ULL) {
+            if (out_win_s[f][oi] == gb_u8(st) && gpos + 655360ULL >= out_win_g[f][oi] && gpos <= out_win_g[f][oi] + 655360ULL) {
                 if (is_multi || g0 != out_win_g0[f][oi]) out_win_multi[f][oi] = 1U;
                 return;
             }
@@ -2022,7 +2022,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
             if (!resolve_raw_sa_locus(meta, l_read, raw_sa, pdir, plen, pr0, pst, pr, pg)) return;
             if (pg < sj_lim) {
                 ++seed_eff_cnt;
-                bool in_win = (pst == s0_str) && (pg + 500000ULL >= anchor_g) && (pg <= anchor_g + 500000ULL);
+                bool in_win = (pst == s0_str) && (pg + 655360ULL >= anchor_g) && (pg <= anchor_g + 655360ULL);
                 if (!in_win) {
                     gb_u64 o_g0 = ~0ULL;
                     bool o_multi = true;
@@ -2117,7 +2117,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
             if (isj >= meta.sjdb_n) return;
             ++seed_eff_cnt;
             SjdbEntry sje = sj_table[isj];
-            bool in_win = (pst == s0_str) && (sje.d_start + 500000ULL >= anchor_g) && (sje.d_start <= anchor_g + 500000ULL);
+            bool in_win = (pst == s0_str) && (sje.d_start + 655360ULL >= anchor_g) && (sje.d_start <= anchor_g + 655360ULL);
             if (!in_win) {
                 ++out_sjdb_cnt;
                 record_outside_win(pfrag, pst, sje.d_start, ~0ULL, true, plen >= 15ULL);
@@ -2414,8 +2414,8 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
         for (gb_u32 i0 = 0U; i0 < out_win_n[0]; ++i0) {
             for (gb_u32 i1 = 0U; i1 < out_win_n[1]; ++i1) {
                 if (out_win_s[0][i0] == out_win_s[1][i1] &&
-                    out_win_g[0][i0] + 500000ULL >= out_win_g[1][i1] &&
-                    out_win_g[0][i0] <= out_win_g[1][i1] + 500000ULL) {
+                    out_win_g[0][i0] + 655360ULL >= out_win_g[1][i1] &&
+                    out_win_g[0][i0] <= out_win_g[1][i1] + 655360ULL) {
                     if (out_win_multi[0][i0] != 0U || out_win_multi[1][i1] != 0U) return false;
                     gb_u32 st = gb_u32(out_win_s[0][i0]);
                     int b0 = kadane_mate(0U, st, out_win_g0[0][i0]);
@@ -2497,7 +2497,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
                 gb_u32 pst = 0U; gb_u64 pr = 0ULL, pg = 0ULL;
                 if (!resolve_raw_sa_locus(meta, l_read, raw_sa, pdir, plen, pr0, pst, pr, pg)) return;
                 if (pg >= sj_lim) continue;
-                bool in_win = (pst == s0_str) && (pg + 500000ULL >= anchor_g) && (pg <= anchor_g + 500000ULL);
+                bool in_win = (pst == s0_str) && (pg + 655360ULL >= anchor_g) && (pg <= anchor_g + 655360ULL);
                 if (!in_win) continue;
 
                 gb_u32 m = (is_se || pfrag == left_frag) ? 0U : 1U;
@@ -2595,7 +2595,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
             gb_u64 g_right = m_g0[1];
             if ((g_left + gb_u64(len_L)) > sj_lim || (g_right + gb_u64(len_R)) > sj_lim) { sum.fast_pad = 9U; return; }
             gb_u64 raw_diff = (g_right >= g_left) ? (g_right - g_left) : (g_left - g_right);
-            if (raw_diff > 580000ULL) { sum.fast_pad = 9U; return; }
+            if (raw_diff > 655360ULL) { sum.fast_pad = 9U; return; }
 
             gb_u8 mm_l = 0U, mm_r = 0U, c_l0 = 0U, c_r0 = 0U, c_l1 = 0U, c_r1 = 0U;
             if (!check_contig_segment_mm(meta, g1_base, seq_base, read_off, l_read, s0_str,
@@ -2611,7 +2611,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
                 gb_u64 gR_b = g_right + gb_u64(c_l1), eR_b = g_right + gb_u64(len_R - c_r1);
                 if (gL_b <= gR_b && eL_b <= eR_b && eR_b > gL_b) {
                     gb_u64 sp_c = eR_b - gL_b;
-                    if (sp_c <= 500000ULL) {
+                    if (sp_c <= 655360ULL) {
                         gb_u32 il2 = 0U; for (gb_u64 v = (sp_c > 1ULL ? sp_c : 1ULL); v > 1ULL; v >>= 1ULL) ++il2;
                         int kept = int(len_L + len_R) - int(c_l0) - int(c_r0) - int(c_l1) - int(c_r1);
                         int lb = kept - 2 * int(mm_l + mm_r) - int((il2 + 3U) >> 2U) - 2;
@@ -2736,11 +2736,11 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
             gb_u64 max_e = (eL_c > eR_c) ? eL_c : eR_c;
             gb_u64 span = (inv_flag == 0U && (g_right + gb_u64(len_R)) >= g_left && g_left <= g_right)
                         ? ((g_right + gb_u64(len_R)) - g_left) : (max_e - min_g);
-            if (span > 580000ULL || (gR_c > eL_c && (gR_c - eL_c) > rt_mgap_max)) { sum.fast_pad = 9U; return; }
+            if (span > 655360ULL || (gR_c > eL_c && (gR_c - eL_c) > rt_mgap_max)) { sum.fast_pad = 9U; return; }
             if (need_out_dom_check &&
                 !check_outside_paralog_dom(span, gb_u8(mm_l + mm_r), gb_u8(c_l0 | c_r0 | c_l1 | c_r1)) &&
                 !pigeon_ok(span <= 4096ULL, gb_u32(mm_l) + gb_u32(mm_r), gb_u32(c_l0) + gb_u32(c_r0) + gb_u32(c_l1) + gb_u32(c_r1), false)) {
-                if (inv_flag == 0U && (c_l0 | c_r0 | c_l1 | c_r1) == 0U && span <= 500000ULL) {
+                if (inv_flag == 0U && (c_l0 | c_r0 | c_l1 | c_r1) == 0U && span <= 655360ULL) {
                     gb_u32 il2 = 0U; for (gb_u64 v = (span > 1ULL ? span : 1ULL); v > 1ULL; v >>= 1ULL) ++il2;
                     int lb = int(len_L + len_R) - 2 * int(mm_l + mm_r) - int((il2 + 3U) >> 2U) - 2;
                     if (lb > 0) { sum.fast_g_left = g_left; sum.fast_g_right = g_right + gb_u64(len_R) - 1ULL; sum.fast_t_span = gb_u32(lb); }
@@ -2793,6 +2793,11 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
                              (is_novel[1] ? gb_u16((sj_mot[1] & 3U) << 2U) : gb_u16(0U));
         gb_u8  ok_code     = any_novel_sj ? 4U : 2U;
         if (is_se) {
+            // Primary single-end (STARsolo): the spliced unique fast paths (f2/f4) do not
+            // compare against contiguous / shifted-splice alternatives that CPU STAR also
+            // emits (full-3B parity cases; see runs/parity/). Keep these reads on the exact
+            // CPU fallback path. PE and peOverlap-merged SE are unaffected (cert_flags bit3).
+            if ((params.cert_flags & 8U) != 0U) { sum.fast_pad = 6U; return; }
             if (!has_sj[0] || has_alt_sj[0]) { sum.fast_pad = 6U; return; }
             if (had_high_nrep) { sum.fast_pad = 2U; return; }
             gb_u64 g_end = (sj_cnt[0] == 2U)
@@ -2861,7 +2866,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
             gb_u64 t_span = 0ULL;
             if (sj_cnt[0] == 2U || sj_cnt[1] == 2U) {
                 if (L_end <= R_beg) {
-                    if ((R_beg - L_end) > 580000ULL) return;
+                    if ((R_beg - L_end) > 655360ULL) return;
                     t_span = gb_u64(len_L) + (R_beg - L_end) + gb_u64(len_R);
                 } else if (sj_cnt[0] == 2U && sj_cnt[1] == 2U) {
                     if (sj_id[0] == sj_id[1] && sj2_id[0] == sj2_id[1]) {
@@ -2905,7 +2910,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
                     if (R_beg < m_g1[0]) return;
                     t_span = gb_u64(len_L) + (R_end - L_end);
                 } else {
-                    if ((R_beg - L_end) > 580000ULL) return;
+                    if ((R_beg - L_end) > 655360ULL) return;
                     t_span = gb_u64(len_L) + (R_beg - L_end) + gb_u64(len_R);
                 }
             } else if (!has_sj[0] && has_sj[1]) {
@@ -2914,7 +2919,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
                     if (L_end > R_d_end) return;
                     t_span = (R_beg - L_beg) + gb_u64(len_R);
                 } else {
-                    if ((R_beg - L_end) > 580000ULL) return;
+                    if ((R_beg - L_end) > 655360ULL) return;
                     t_span = (R_beg - L_beg) + gb_u64(len_R);
                 }
             } else {
@@ -2923,7 +2928,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
                 } else {
                     gb_u64 R_d_end = m_g0[1] + gb_u64(sj_sp[1]);
                     if (R_beg < m_g1[0] || L_end > R_d_end) return;
-                    if (L_end < R_beg && (R_beg - L_end) > 580000ULL) return;
+                    if (L_end < R_beg && (R_beg - L_end) > 655360ULL) return;
                     t_span = gb_u64(sj_sp[0]) + (R_d_end - m_g1[0]) + gb_u64(len_R - sj_sp[1]);
                 }
             }
@@ -2965,7 +2970,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
             auto export_spliced_lb = [&]() {
                 gb_u64 gL_b = L_beg + gb_u64(c_l0), eL_b = L_end - gb_u64(c_r0);
                 gb_u64 gR_b = R_beg + gb_u64(c_l1), eR_b = R_end - gb_u64(c_r1);
-                if (!any_novel_sj && gL_b <= gR_b && eL_b <= eR_b && eR_b > gL_b && (eR_b - gL_b) <= 500000ULL) {
+                if (!any_novel_sj && gL_b <= gR_b && eL_b <= eR_b && eR_b > gL_b && (eR_b - gL_b) <= 655360ULL) {
                     gb_u64 sp_s = eR_b - gL_b;
                     gb_u32 il2 = 0U; for (gb_u64 v = (sp_s > 1ULL ? sp_s : 1ULL); v > 1ULL; v >>= 1ULL) ++il2;
                     int kept = int(len_L + len_R) - int(c_l0) - int(c_r0) - int(c_l1) - int(c_r1);
@@ -3127,7 +3132,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
             if (need_out_dom_check &&
                 (any_novel_sj ||
                  !pigeon_ok(pe_sj_low, gb_u32(mm_l) + gb_u32(mm_r), gb_u32(c_l0) + gb_u32(c_r0) + gb_u32(c_l1) + gb_u32(c_r1), any_novel_sj))) {
-                if (!any_novel_sj && inv_flag == 0U && (c_l0 | c_r0 | c_l1 | c_r1) == 0U && R_end > L_beg && (R_end - L_beg) <= 500000ULL) {
+                if (!any_novel_sj && inv_flag == 0U && (c_l0 | c_r0 | c_l1 | c_r1) == 0U && R_end > L_beg && (R_end - L_beg) <= 655360ULL) {
                     gb_u64 sp_s = R_end - L_beg;
                     gb_u32 il2 = 0U; for (gb_u64 v = (sp_s > 1ULL ? sp_s : 1ULL); v > 1ULL; v >>= 1ULL) ++il2;
                     int lb = int(len_L + len_R) - 2 * int(mm_l + mm_r) - int((il2 + 3U) >> 2U) - 2;
@@ -3270,7 +3275,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_multimap_t(
             if (valid) {
                 bool merged = false;
                 for (gb_u32 ci = 0U; ci < c_cnt; ++ci) {
-                    if (W[ci].str == gb_u8(pst) && g_loc + 500000ULL >= W[ci].anc_g && g_loc <= W[ci].anc_g + 500000ULL) {
+                    if (W[ci].str == gb_u8(pst) && g_loc + 655360ULL >= W[ci].anc_g && g_loc <= W[ci].anc_g + 655360ULL) {
                         merged = true; break;
                     }
                 }
@@ -3327,7 +3332,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_multimap_t(
 
             gb_u32 hit_ci = kMaxCand;
             for (gb_u32 ci = 0U; ci < c_cnt; ++ci) {
-                if (W[ci].str == gb_u8(pst) && g_loc + 500000ULL >= W[ci].anc_g && g_loc <= W[ci].anc_g + 500000ULL) {
+                if (W[ci].str == gb_u8(pst) && g_loc + 655360ULL >= W[ci].anc_g && g_loc <= W[ci].anc_g + 655360ULL) {
                     hit_ci = ci;
                     break;
                 }
@@ -3375,7 +3380,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_multimap_t(
                 if (split_k < 12U || split_k + 12U > m_len) return;
                 gb_u64 d_end = sje.d_start + gb_u64(meta.sjdb_overhang);
                 gb_u64 g1 = sje.a_start;
-                if (d_end >= g1 || (g1 - d_end) > 500000ULL || d_end < gb_u64(split_k)) return;
+                if (d_end >= g1 || (g1 - d_end) > 655360ULL || d_end < gb_u64(split_k)) return;
                 gb_u64 g0 = d_end - gb_u64(split_k);
                 if (!w.has_sj[m]) {
                     w.has_sj[m] = 1U; w.sj_id[m] = isj; w.sj_sp[m] = gb_u16(split_k);

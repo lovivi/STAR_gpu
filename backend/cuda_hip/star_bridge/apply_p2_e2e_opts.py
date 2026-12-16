@@ -51,13 +51,14 @@ def main():
         old_sp_anchor + "\n"
         "    seed_params.out_filter_multimap_score_range = static_cast<uint32_t>(P.outFilterMultimapScoreRange);\n"
         "    seed_params.align_sjdb_overhang_min         = static_cast<uint32_t>(P.alignSJDBoverhangMin);\n"
-        "    seed_params.align_intron_max                = (P.alignIntronMax > 0) ? static_cast<uint32_t>(P.alignIntronMax) : 500000U;\n"
-        "    seed_params.align_mates_gap_max             = (P.alignMatesGapMax > 0) ? static_cast<uint32_t>(P.alignMatesGapMax) : 500000U;\n"
+        "    seed_params.align_intron_max                = (P.alignIntronMax > 0) ? static_cast<uint32_t>(P.alignIntronMax) : 655360U;\n"
+        "    seed_params.align_mates_gap_max             = (P.alignMatesGapMax > 0) ? static_cast<uint32_t>(P.alignMatesGapMax) : 655360U;\n"
         "    seed_params.chim_nonchim_score_drop_min     = static_cast<uint32_t>(P.pCh.nonchimScoreDropMin);\n"
         "    seed_params.chim_segment_min                = (P.pCh.segmentMin > 0) ? static_cast<uint32_t>(P.pCh.segmentMin) : 15U;\n"
         "    seed_params.cert_flags                      = ((P.outSAMstrandField.type == 1) ? 1U : 0U)\n"
         "                                                | ((P.alignSJstitchMismatchNmax[0] > 0 || P.alignSJstitchMismatchNmax[2] > 0 || P.alignSJstitchMismatchNmax[3] > 0) ? 2U : 0U)\n"
-        "                                                | ((P.alignSplicedMateMapLmin > 0) ? 4U : 0U);"
+        "                                                | ((P.alignSplicedMateMapLmin > 0) ? 4U : 0U)\n"
+        "                                                | (((P.pSolo.type != 0) && (P.readNmates == 1)) ? 8U : 0U);  // bit3: STARsolo primary SE"
     )
     assert old_sp_anchor in src, "seed_params.max_seeds_per_read anchor not found"
     src = src.replace(old_sp_anchor, new_sp_block, 1)
