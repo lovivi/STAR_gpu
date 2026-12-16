@@ -81,6 +81,10 @@ Full 3B reads `SRR31868843` (16T, `zcat`, `--outSAMtype None`):
   differences** (0 nTr, 0 unmap, 0 sig); the only remaining CPU-path differences were the 3
   P1-4 reads fixed in `8dadb7a` (section 3).
 - **500k solo**: `Solo500k` check PASS; bulk regressions (32MB 2M, PRJNA500k) unchanged.
+- **I/O note**: keep `--readFilesCommand zcat`. A full-3B trial with `--readFilesCommand "pigz -dc"`
+  was slower (still mapping after 8m25s vs zcat completing in 6m44s) and was aborted; external
+  `pigz -dc` interacts poorly with the pipeline's chunked input reader. Do not switch without
+  re-benchmarking.
 
 ## 3. Root-cause evidence for the parity fixes (`0f9cdfd`, `8dadb7a`)
 
