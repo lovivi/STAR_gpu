@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Reproducible local rebuild for the gpubio CUDA/HIP STAR on 127.0.0.1 (RTX 4090D / sm_89).
+#
+# All source modifications live in backend/cuda_hip/; star_gpu/source/*.cpp are regenerated
+# from their *.orig/*.orig_* snapshots by the patchers below (never edit star_gpu/source by hand).
+# Mirrors the flags of backend/cuda_hip/scripts/lan_rebuild_and_test.sh (CUDA 12.0, zlib-ng if built).
+#
+# Usage:
+#   build_star_gpu.sh [--force-cuda] [--output <binary-name>]
+#
+# --force-cuda      rebuild cuda_hip_align_backend.o even if sources/flags are unchanged
+# --output NAME     binary name under the workspace root (default: STAR_cuda_s15)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+OUT_BIN="STAR_cuda_s15"
+FORCE_CUDA=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --force-cuda) FORCE_CUDA=1 ;;
+    --output) OUT_BIN="${2:?missing output name}"; shift ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+export PATH="/usr/lib/wsl/lib:/usr/local/cuda-12.0/bin:$ROOT/bin:$PATH"
+export LD_LIBRARY_PATH="/usr/lib/wsl/lib:/usr/local/cuda-12.0/lib64:${LD_LIBRARY_PATH:-}"
+cd "$ROOT"
+
+echo "[1/4] Applying source patches (from *.orig snapshots)"
+python3 backend/cuda_hip/star_bridge/apply_p2_e2e_opts.py star_gpu/source/StarMetalPipeline.cpp
+python3 backend/cuda_hip/star_bridge/apply_stitch_opts.py star_gpu/source
+python3 backend/cuda_hip/star_bridge/apply_x86_avx2_seqfuns.py star_gpu/source/SequenceFuns.cpp
+
+echo "[2/4] Building CUDA backend"
+LIB="$ROOT/build_cuda/libgpubio_cuda_hip_backend.a"
+CUDA_FLAGS="-O3 -std=c++17 -arch=sm_89 -Xcompiler -fPIC -Xptxas -v -DGPUBIO_ENABLE_CUDA=1 -Ibackend/cuda_hip/include -Ibackend/cuda_hip/kernels"
+NEED_CUDA=$FORCE_CUDA
+if [ "$NEED_CUDA" -eq 0 ]; then
+  if [ ! -f "$LIB" ] || [ ! -f "$ROOT/build_cuda/nvcc.flags" ] || [ "$(cat "$ROOT/build_cuda/nvcc.flags" 2>/dev/null)" != "$CUDA_FLAGS" ]; then
+    NEED_CUDA=1
+  elif [ -n "$(find backend/cuda_hip/src backend/cuda_hip/include backend/cuda_hip/kernels \
+        -type f \( -name '*.cu' -o -name '*.cuh' -o -name '*.hpp' -o -name '*.h' \) \
+        -newer "$LIB" -print -quit)" ]; then
+    NEED_CUDA=1
+  fi
+fi
+if [ "$NEED_CUDA" -eq 1 ]; then
+  # shellcheck disable=SC2086
+  nvcc $CUDA_FLAGS -c backend/cuda_hip/src/cuda_hip_align_backend.cu \
+    -o "$ROOT/build_cuda/cuda_hip_align_backend.o" > "$ROOT/build_cuda/nvcc.log" 2>&1 \
+    || { tail -40 "$ROOT/build_cuda/nvcc.log"; exit 1; }
+  echo "$CUDA_FLAGS" > "$ROOT/build_cuda/nvcc.flags"
+  rm -f "$LIB"
+  ar rcs "$LIB" "$ROOT/build_cuda/cuda_hip_align_backend.o"
+else
+  echo "  (backend sources/flags unchanged; reusing $LIB)"
+fi
+
+SPILLS=$(grep 'spill stores' "$ROOT/build_cuda/nvcc.log" 2>/dev/null | grep -v '0 bytes spill stores, 0 bytes spill loads' || true)
+if [ -n "$SPILLS" ]; then
+  echo "ERROR: ptxas reports register spills:" >&2
+  echo "$SPILLS" >&2
+  exit 1
+fi
+echo "  spill check: 0 bytes spill stores/loads"
+
+# Optional AVX2/AVX-512 static zlib-ng (same check as lan_rebuild_and_test.sh)
+ZLIB_NG_LIB=""
+if [ -s "$ROOT/third_party_opt/zlib-ng-build/libz.a" ]; then
+  ZLIB_NG_LIB="$ROOT/third_party_opt/zlib-ng-build/libz.a"
+  echo "  linking static zlib-ng: $ZLIB_NG_LIB"
+fi
+
+echo "[3/4] Linking STAR (CXX + OpenMP + AVX2)"
+cd "$ROOT/star_gpu/source"
+rm -f STAR StarMetalPipeline.o stitchWindowAligns.o ReadAlign_alignBAM.o htslib/bgzf.o extendAlign.o SequenceFuns.o STAR.o \
+      ReadAlign_assignAlignToWindow.o stitchAlignToTranscript.o Parameters.o BAMoutput.o bamSortByCoordinate.o \
+      ReadAlign_quantTranscriptome.o Transcriptome_quantAlign.o Parameters_openReadsFiles.o
+if ! make -j16 \
+  CXXFLAGS_SIMD="-mavx2 -mfma -fopenmp" \
+  CXXFLAGSextra="-O3 -march=native -fopenmp -I$ROOT/backend/cuda_hip/include -I$ROOT/backend/cuda_hip/star_bridge -std=c++17" \
+  LDFLAGSextra="$LIB $ZLIB_NG_LIB -L/usr/local/cuda-12.0/lib64 -Wl,-rpath,/usr/local/cuda-12.0/lib64 -lcudart -ldl -fopenmp" \
+  STAR > "$ROOT/build_cuda/make.log" 2>&1; then
+  tail -60 "$ROOT/build_cuda/make.log"
+  exit 1
+fi
+cp STAR "$ROOT/STAR"
+[ "$OUT_BIN" = "STAR" ] || cp STAR "$ROOT/$OUT_BIN"
+echo "[4/4] Built $ROOT/$OUT_BIN  ($(stat -c '%s bytes, %y' "$ROOT/$OUT_BIN"))"

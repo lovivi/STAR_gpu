@@ -1974,8 +1974,170 @@ class FastqPairBlockReader {"""
     assert old_members in src, "s181A old_members not found"
     src = src.replace(old_members, new_members, 1)
 
+    # ======================================================================
+    # STARsolo CB_UMI_Simple (10x 3' v3.1: --readFilesIn R2(cDNA) R1(barcode))
+    # GPU path aligns only the readNmates (=1) cDNA mate and exposes R1 to
+    # SoloReadBarcode::getCBandUMI() exactly like the CPU readLoad()+oneRead() path.
+    # ======================================================================
+    old_solo_guard = "    if (P.pSolo.type != 0) return false;           // STARsolo barcode pipeline"
+    new_solo_guard = (
+        "    // STARsolo GPU path: only 10x CB_UMI_Simple with a separate barcode read is supported so far\n"
+        "    if (P.pSolo.type != 0 && !(P.pSolo.type == P.pSolo.SoloTypes::CB_UMI_Simple &&\n"
+        "                                P.readNmates == 1 && P.readNends == 2)) return false;"
+    )
+    assert src.count(old_solo_guard) == 1, "solo canRun guard not found"
+    src = src.replace(old_solo_guard, new_solo_guard, 1)
+
+    old_solo_slot_init = "        slots[s].init(P.readNmates, backend_ptr->get_prealloc_slot(s));"
+    new_solo_slot_init = "        slots[s].init(P.readNends, backend_ptr->get_prealloc_slot(s));"
+    assert src.count(old_solo_slot_init) == 1, "solo slot init anchor not found"
+    src = src.replace(old_solo_slot_init, new_solo_slot_init, 1)
+
+    old_solo_save = r"""        savedPtrs[it].readName = r->readName;
+        for (uint32_t im = 0; im < P.readNmates; ++im) {
+            savedPtrs[it].read0[im] = r->Read0[im];
+            savedPtrs[it].qual0[im] = r->Qual0[im];
+        }"""
+    new_solo_save = r"""        savedPtrs[it].readName = r->readName;
+        for (uint32_t im = 0; im < P.readNends; ++im) {
+            savedPtrs[it].read0[im] = r->Read0[im];
+            savedPtrs[it].qual0[im] = r->Qual0[im];
+        }"""
+    assert src.count(old_solo_save) == 1, "solo savedPtrs save anchor not found"
+    src = src.replace(old_solo_save, new_solo_save, 1)
+
+    old_solo_restore = r"""        r->readName = savedPtrs[it].readName;
+        for (uint32_t im = 0; im < P.readNmates; ++im) {
+            r->Read0[im] = savedPtrs[it].read0[im];
+            r->Qual0[im] = savedPtrs[it].qual0[im];
+        }"""
+    new_solo_restore = r"""        r->readName = savedPtrs[it].readName;
+        for (uint32_t im = 0; im < P.readNends; ++im) {
+            r->Read0[im] = savedPtrs[it].read0[im];
+            r->Qual0[im] = savedPtrs[it].qual0[im];
+        }"""
+    assert src.count(old_solo_restore) == 1, "solo savedPtrs restore anchor not found"
+    src = src.replace(old_solo_restore, new_solo_restore, 1)
+
+    old_solo_bind = r"""        auto bindReadAsciiZeroCopy = [&](const PreparedReadMeta& rm) {
+            RA->readName = const_cast<char*>(rm.name);
+            for (uint32_t im = 0; im < P.readNmates; ++im) {
+                RA->Read0[im] = sl.raw_slab[im].get() + rm.spans[im].seq_off;
+                RA->Qual0[im] = sl.raw_slab[im].get() + rm.spans[im].qual_off;
+            }
+        };"""
+    new_solo_bind = r"""        auto bindReadAsciiZeroCopy = [&](const PreparedReadMeta& rm) {
+            RA->readName = const_cast<char*>(rm.name);
+            for (uint32_t im = 0; im < P.readNmates; ++im) {
+                RA->Read0[im] = sl.raw_slab[im].get() + rm.spans[im].seq_off;
+                RA->Qual0[im] = sl.raw_slab[im].get() + rm.spans[im].qual_off;
+            }
+            if (P.pSolo.type != 0 && P.readNends > P.readNmates) {
+                // STARsolo separate barcode read: SoloReadBarcode::getCBandUMI() indexes
+                // Read0[pSolo.barcodeRead] (= readNends-1). R1 is read into raw_slab[1] already.
+                for (uint32_t im = P.readNmates; im < P.readNends; ++im) {
+                    RA->Read0[im] = sl.raw_slab[im].get() + rm.spans[im].seq_off;
+                    RA->Qual0[im] = sl.raw_slab[im].get() + rm.spans[im].qual_off;
+                }
+            }
+        };"""
+    assert src.count(old_solo_bind) == 1, "solo bindReadAsciiZeroCopy anchor not found"
+    src = src.replace(old_solo_bind, new_solo_bind, 1)
+
+    old_solo_need = '    const bool needReadDataForOutput = (P.outSAMbool || P.outBAMunsorted || P.outBAMcoord || P.quant.trSAM.yes || P.outReadsUnmapped == "Fastx");'
+    new_solo_need = '    const bool needReadDataForOutput = (P.outSAMbool || P.outBAMunsorted || P.outBAMcoord || P.quant.trSAM.yes || P.outReadsUnmapped == "Fastx" || P.pSolo.type != 0);  // solo needs Read0/Qual0 for CB/UMI even with --outSAMtype None'
+    assert src.count(old_solo_need) == 1, "solo needReadDataForOutput anchor not found"
+    src = src.replace(old_solo_need, new_solo_need, 1)
+
+    old_solo_mate_fields = "                if (P.readNmates == 1) RA->readLength[1] = 0;\n"
+    new_solo_mate_fields = old_solo_mate_fields + r"""
+                if (P.pSolo.type != 0 && P.readNends > P.readNmates) {
+                    // STARsolo: R1 is the barcode read, not a genome mate. Match readLoad()+oneRead():
+                    // Read0[1]/Qual0[1] stay bound to raw R1, readLengthOriginal[1]=R1 length, readLength[1]=0.
+                    for (uint32_t im = P.readNmates; im < P.readNends; ++im) {
+                        RA->readLengthOriginal[im]       = rm.spans[im].seq_len;
+                        RA->readLength[im]               = 0;
+                        RA->clipMates[im][0].clippedN    = 0;
+                        RA->clipMates[im][1].clippedN    = 0;
+                        RA->clipMates[im][0].clippedInfo = rm.spans[im].plus_char;
+                    }
+                }
+                if (P.pSolo.type != 0) {
+                    // CPU ReadAlign_oneRead() fills RA->qualHist for the RNA read (Solo summary Q30 Bases in RNA read).
+                    // The GPU pipeline never calls oneRead(), so accumulate the same histogram here for mate 0.
+                    const char* q0 = sl.raw_slab[0].get() + rm.spans[0].qual_off;
+                    const uint32_t qc5 = rm.clipped_5p[0];
+                    const uint32_t qc3 = rm.clipped_3p[0];
+                    const uint32_t qLorig = rm.spans[0].seq_len;
+                    for (uint32_t ix = qc5; ix + qc3 < qLorig; ++ix) {
+                        RA->qualHist[0][static_cast<uint8_t>(q0[ix])]++;
+                    }
+                }
+"""
+    assert src.count(old_solo_mate_fields) == 1, "solo readLength[1] anchor not found"
+    src = src.replace(old_solo_mate_fields, new_solo_mate_fields, 1)
+
+    old_solo_prep = "        uint8_t* comb = slot.seq_flat + size_t(r) * kSeqStride;\n"
+    new_solo_prep = r"""        if (P.pSolo.type != 0 && P.readNends > nMates) {
+            // STARsolo barcode read R1: preprocessRange only handles the genome mate(s) above.
+            // Null-terminate R1 sequence/quality for C-string consumers and apply the same
+            // outQSconversionAdd quality transform as readLoad().
+            for (uint32_t im = nMates; im < P.readNends; ++im) {
+                char* seqPtr  = slot.raw_slab[im].get() + rm.spans[im].seq_off;
+                char* qualPtr = slot.raw_slab[im].get() + rm.spans[im].qual_off;
+                uint32_t Lorig = rm.spans[im].seq_len;
+                if (P.outQSconversionAdd != 0) {
+                    for (uint32_t ii = 0; ii < Lorig; ++ii) {
+                        int qs = int(qualPtr[ii]) + P.outQSconversionAdd;
+                        if (qs < 33) qs = 33;
+                        else if (qs > 126) qs = 126;
+                        qualPtr[ii] = char(qs);
+                    }
+                }
+                seqPtr[Lorig]  = '\0';
+                qualPtr[Lorig] = '\0';
+            }
+        }
+        uint8_t* comb = slot.seq_flat + size_t(r) * kSeqStride;
+"""
+    assert src.count(old_solo_prep) == 1, "solo preprocessRange anchor not found"
+    src = src.replace(old_solo_prep, new_solo_prep, 1)
+
+    # Optional per-read trace for debugging GPU fast-path decisions: GPUBIO_TRACE_READ=<substring of read name>
+    old_solo_trace_decl = "    auto run_consumer_worker = [&](int tid, PingPongSlot& sl, bool gpu_ok, std::atomic<uint32_t>& next_r) {"
+    new_solo_trace_decl = "    const char* traceReadName = std::getenv(\"GPUBIO_TRACE_READ\");\n\n" + old_solo_trace_decl
+    assert src.count(old_solo_trace_decl) == 1, "solo trace decl anchor not found"
+    src = src.replace(old_solo_trace_decl, new_solo_trace_decl, 1)
+
+    old_solo_trace_end = "                RA->iRead++;\n                chunk->chunkOutBAMtotal += RA->outBAMbytes;"
+    new_solo_trace_end = r'''                if (traceReadName != nullptr && std::strstr(rm.name, traceReadName) != nullptr) {
+                    P.inOut->logMain << "[TraceRead] " << rm.name << " iReadAll=" << rm.i_read_all
+                        << " fast_ok=" << unsigned(p_sum->fast_ok) << " pad=" << p_sum->fast_pad
+                        << " n_p=" << p_sum->n_p << " n_a=" << p_sum->n_a << " overflow=" << p_sum->overflow
+                        << " used_fast=" << (used_fast_contig ? 1 : 0) << " prepop=" << (p_prepopulated ? 1 : 0)
+                        << " gL=" << p_sum->fast_g_left << " gR=" << p_sum->fast_g_right
+                        << " lenL=" << p_sum->fast_len_left << " lenR=" << p_sum->fast_len_right
+                        << " tspan=" << p_sum->fast_t_span << " str=" << unsigned(p_sum->fast_str)
+                        << " clip=" << p_sum->fast_clip_l0 << "/" << p_sum->fast_clip_r0
+                        << " sj0=" << p_sum->fast_sj_id0 << " sj2_0=" << p_sum->fast_sj2_id0
+                        << " sp0=" << p_sum->fast_sj_split0 << " sp2_0=" << p_sum->fast_sj2_split0
+                        << " nTr=" << RA->nTr << " unmap=" << int(RA->unmapType) << "\n";
+                    for (uint32_t ti = 0; ti < RA->nTr && ti < 4; ++ti) {
+                        const Transcript* trp = RA->trMult[ti];
+                        P.inOut->logMain << "[TraceRead]   tr[" << ti << "] Chr=" << trp->Chr << " Str=" << unsigned(trp->Str)
+                            << " gStart=" << trp->gStart << " gLen=" << trp->gLength << " nEx=" << trp->nExons
+                            << " score=" << trp->maxScore
+                            << " sjAnnot0=" << trp->sjAnnot[0] << " canonSJ0=" << trp->canonSJ[0] << "\n";
+                    }
+                    P.inOut->logMain.flush();
+                }
+                RA->iRead++;
+                chunk->chunkOutBAMtotal += RA->outBAMbytes;'''
+    assert src.count(old_solo_trace_end) == 1, "solo trace end anchor not found"
+    src = src.replace(old_solo_trace_end, new_solo_trace_end, 1)
+
     p.write_text(src)
-    print(f"[OK] Patched {p} with Phase 2 Strike 3 + 5C + 55A + 71B + 77 + 81 + 108 + s142 + s143 + s168B + s172A/B + s181A/C")
+    print(f"[OK] Patched {p} with Phase 2 Strike 3 + 5C + 55A + 71B + 77 + 81 + 108 + s142 + s143 + s168B + s172A/B + s181A/C + SOLO-GPU + SOLO-TRACE")
 
 if __name__ == "__main__":
     main()
