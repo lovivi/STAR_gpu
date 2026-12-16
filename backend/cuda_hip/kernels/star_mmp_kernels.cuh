@@ -113,7 +113,7 @@ GPUBIO_GLOBAL void star_mmp_certify_contig_kernel(
         const bool se_read = (l_m0 >= l_read);
         if (rescue_ids != nullptr && rescue_cnt != nullptr &&
             (fp == 2U || fp == 13U || (fp == 14U && se_read))) {
-            const gb_u64 na_lim = (fp == 14U) ? 24576ULL : 4096ULL;
+            const gb_u64 na_lim = (fp == 14U || (fp == 13U && se_read)) ? 24576ULL : 4096ULL;
             if (sum.n_a > 0ULL && sum.n_a <= na_lim) {
                 gb_u32 dst = gpubio_atomic_add_u32(rescue_cnt, 1U);
                 rescue_ids[dst] = r_idx;
