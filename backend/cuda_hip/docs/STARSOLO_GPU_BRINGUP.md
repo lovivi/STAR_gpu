@@ -157,6 +157,8 @@ Rescue capacity cap128 (`67c560e`): 128 unique outside windows (raw list still
 256), keeping Phase 2b dedup and exact bounds unchanged. 500k hits
 278,457→279,398 (+941); full 3B hits 167,753,737, wall 370.887s, still strict
 0-DIFF. Cap 256 was tested on 500k: only +14 hits over 128 (not used).
+Bulk regression with cap128: 32MB 2M SJ/GeneCounts/Log identical, Chimeric sorted
+identical; PRJNA500k SJ/GeneCounts/Log identical.
 
 P0-2 I/O measurement (from cap128 MetalTimer): `prodWait=0.132s`,
 `prodLoad=168.654s`, `gpuWait=0.378s`, `cpuConsume=353.363s`, `loopTotal=354.160s`.
