@@ -2892,7 +2892,7 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
                     continue;
                 }
                 if (pg < sj_lim) {
-                    bool in_win = (pst == s0_str) && (pg + 600000ULL >= anchor_g) && (pg <= anchor_g + 600000ULL);
+                    bool in_win = (pst == s0_str) && (pg + 655360ULL >= anchor_g) && (pg <= anchor_g + 655360ULL);
                     if (in_win) {
                         gb_u32 sl = atomicAdd(&s_cnts[0], 1U);
                         if (sl < 48U) {
@@ -2919,7 +2919,7 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
                     gb_u32 isj = gb_u32(sj_off / gb_u64(meta.sjdb_length));
                     if (isj >= meta.sjdb_n) { atomicOr(&s_cnts[2], 4U); continue; }
                     SjdbEntry sje = sj_table[isj];
-                    bool in_win = (pst == s0_str) && (sje.d_start + 600000ULL >= anchor_g) && (sje.d_start <= anchor_g + 600000ULL);
+                    bool in_win = (pst == s0_str) && (sje.d_start + 655360ULL >= anchor_g) && (sje.d_start <= anchor_g + 655360ULL);
                     if (in_win) {
                         gb_u32 sl = atomicAdd(&s_cnts[0], 1U);
                         if (sl < 48U) {
@@ -3055,7 +3055,7 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
                     continue;
                 }
                 if (pg < sj_lim) {
-                    bool in_win = (pst == s0_str) && (pg + 600000ULL >= anchor_g) && (pg <= anchor_g + 600000ULL);
+                    bool in_win = (pst == s0_str) && (pg + 655360ULL >= anchor_g) && (pg <= anchor_g + 655360ULL);
                     if (in_win) {
                         gb_u32 sl = atomicAdd(&s_cnts[0], 1U);
                         if (sl < 48U) {
@@ -3110,7 +3110,7 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
                     gb_u32 isj = gb_u32(sj_off / gb_u64(meta.sjdb_length));
                     if (isj >= meta.sjdb_n) continue;
                     SjdbEntry sje = sj_table[isj];
-                    bool in_win = (pst == s0_str) && (sje.d_start + 600000ULL >= anchor_g) && (sje.d_start <= anchor_g + 600000ULL);
+                    bool in_win = (pst == s0_str) && (sje.d_start + 655360ULL >= anchor_g) && (sje.d_start <= anchor_g + 655360ULL);
                     if (in_win) {
                         gb_u32 sl = atomicAdd(&s_cnts[0], 1U);
                         if (sl < 48U) {
