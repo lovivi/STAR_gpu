@@ -58,7 +58,8 @@ def main():
         "    seed_params.cert_flags                      = ((P.outSAMstrandField.type == 1) ? 1U : 0U)\n"
         "                                                | ((P.alignSJstitchMismatchNmax[0] > 0 || P.alignSJstitchMismatchNmax[2] > 0 || P.alignSJstitchMismatchNmax[3] > 0) ? 2U : 0U)\n"
         "                                                | ((P.alignSplicedMateMapLmin > 0) ? 4U : 0U)\n"
-        "                                                | (((P.pSolo.type != 0) && (P.readNmates == 1)) ? 8U : 0U);  // bit3: STARsolo primary SE"
+        "                                                | (((P.pSolo.type != 0) && (P.readNmates == 1)) ? 8U : 0U)\n"
+        "                                                | ((mapGen.nGenome < 500000000ULL) ? 16U : 0U);  // bit3: STARsolo primary SE; bit4: small-genome safe fallback"
     )
     assert old_sp_anchor in src, "seed_params.max_seeds_per_read anchor not found"
     src = src.replace(old_sp_anchor, new_sp_block, 1)

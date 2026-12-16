@@ -1732,6 +1732,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
     ReadSeedSummary& sum,
     const SeedSearchParams& params)
 {
+    if ((params.cert_flags & 16U) != 0U) { sum.fast_ok = 0U; sum.fast_pad = 0U; return; } // small-genome safe gate
     if (sum.overflow != 0U || sum.n_p == 0U || sum.n_p > 64U) { sum.fast_pad = 1U; return; }
     const gb_u32 rt_sjdb_ov_min = (params.align_sjdb_overhang_min > 0U) ? params.align_sjdb_overhang_min : 3U;
     const gb_u64 rt_intron_max  = (params.align_intron_max > 0U) ? gb_u64(params.align_intron_max) : 655360ULL;

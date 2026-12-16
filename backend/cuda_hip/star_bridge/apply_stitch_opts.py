@@ -18,6 +18,20 @@ Optimizations (all 100.000% mathematically 0-DIFF):
 import sys
 from pathlib import Path
 
+def patch_stitch_header(src_dir: Path):
+    """Ensure the declaration matches the const-ref optimized definition."""
+    hdr = src_dir / "stitchWindowAligns.h"
+    if not hdr.exists():
+        return
+    h = hdr.read_text()
+    a = "Transcript trA, \\"
+    b = "const Transcript &trAIn, \\"
+    if a in h:
+        h = h.replace(a, b, 1)
+        hdr.write_text(h)
+        print(f"[OK] Patched {hdr} to const Transcript& signature")
+
+
 def patch_stitch_window_aligns(src_dir: Path):
     sw_p = src_dir / "stitchWindowAligns.cpp"
     orig = sw_p.with_suffix(".cpp.orig_s6")
@@ -1704,10 +1718,10 @@ extern "C" int gpubio_get_gpu_score_lb() {
 
     entry_anchor = "    if (iA>=nA && tR2==0) return; //no aligns in the transcript"
     entry_code = r'''    if (iA == 0 && tR2 == 0) {
-        tl_sw_use_memo = (nA >= 8 && trAIn.nExons == 0);
-        tl_sw_use_dom  = (nA >= 24 && trAIn.nExons == 0 && !P.var.yes && P.outFilterBySJoutStage != 2); // Strike 169F: dom_cut=0.007% on nA<24
-        tl_sw_use_fail = (nA >= 4 && trAIn.nExons == 0);
-        tl_sw_use_edge = (nA >= 4 && trAIn.nExons == 0 && Lread < 65535u && nA < 65535u);
+        tl_sw_use_memo = (std::getenv("GPUBIO_DISABLE_SW_MEMO") == nullptr && mapGen.nGenome >= 500000000ULL) && (nA >= 8 && trAIn.nExons == 0);
+        tl_sw_use_dom  = (std::getenv("GPUBIO_DISABLE_SW_DOM") == nullptr && mapGen.nGenome >= 500000000ULL) && (nA >= 24 && trAIn.nExons == 0 && !P.var.yes && P.outFilterBySJoutStage != 2); // Strike 169F: dom_cut=0.007% on nA<24
+        tl_sw_use_fail = (std::getenv("GPUBIO_DISABLE_SW_FAIL") == nullptr && mapGen.nGenome >= 500000000ULL) && (nA >= 4 && trAIn.nExons == 0);
+        tl_sw_use_edge = (std::getenv("GPUBIO_DISABLE_SW_EDGE") == nullptr && mapGen.nGenome >= 500000000ULL) && (nA >= 4 && trAIn.nExons == 0 && Lread < 65535u && nA < 65535u);
         if (tl_sw_use_memo) {
             if (++tl_sw_gen == 0) {
                 for (uint32_t k = 0; k < kSwMemoSize; ++k) tl_sw_memo[k].gen = 0;
@@ -1735,7 +1749,7 @@ extern "C" int gpubio_get_gpu_score_lb() {
         bool isPE = (P.readNmates == 2 && Lread > RA->readLength[0]);
         tl_sw_left_mate_len  = isPE ? ((trAIn.roStr == 0) ? RA->readLength[0] : RA->readLength[1]) : Lread;
         tl_sw_right_mate_len = isPE ? ((trAIn.roStr == 0) ? RA->readLength[1] : RA->readLength[0]) : 0;
-        tl_sw_can_bb = (!P.var.yes && RA->trBest != nullptr);
+        tl_sw_can_bb = (std::getenv("GPUBIO_DISABLE_SW_BB") == nullptr && mapGen.nGenome >= 500000000ULL) && (!P.var.yes && RA->trBest != nullptr);
         tl_sw_min_score = -1000000000;
         tl_sw_win_floor = -1000000000;
         tl_sw_mra_pe_min = -1000000000;
@@ -1844,7 +1858,7 @@ extern "C" int gpubio_get_gpu_score_lb() {
         tl_sw_rem_sj_bonus[nCap] = 0;
         tl_sw_last_left_idx = lastLeft;
         tl_sw_last_right_idx = lastRight;
-        if (isPE && nA >= 4 && P.pCh.multimapNmax == 0 && P.outFilterMultimapScoreRange <= 1 && sw_try_factorized_pe(nA, trAIn, Lread, WA, R, mapGen, P, wTr, nWinTr, RA)) {
+        if (std::getenv("GPUBIO_DISABLE_SW_FAC") == nullptr && mapGen.nGenome >= 500000000ULL && isPE && nA >= 4 && P.pCh.multimapNmax == 0 && P.outFilterMultimapScoreRange <= 1 && sw_try_factorized_pe(nA, trAIn, Lread, WA, R, mapGen, P, wTr, nWinTr, RA)) {
             return;
         }
         if (tl_sw_use_memo && ++tl_sw_gen == 0) {
@@ -2632,9 +2646,9 @@ extern "C" void gpubio_set_preresolved_sa(const uint64_t* ptr) {
     # Strike 57C + 59B + 68C: Exact 0-DIFF nWA>=2 Position-Wise Envelope Kadane window pre-filter (PE AND mRA SE!)
     old_single_diag_end = "                winMateSingleDiag = (uint8)((okM[0] ? 1U : 0U) | (okM[1] ? 2U : 0U));"
     new_single_diag_end = r'''                winMateSingleDiag = (uint8)((okM[0] ? 1U : 0U) | (okM[1] ? 2U : 0U));
-                if (((readNmates == 2 && chimImpNow && winMinKeepScore > 0) || (readNmates == 1 && P.pCh.segmentMin > 0 && trBest->maxScore >= (intScore)P.pCh.segmentMin)) && nwa <= 256U && !P.var.yes && P.outFilterBySJoutStage != 2 &&
+                if (std::getenv("GPUBIO_DISABLE_WIN_PRUNE") == nullptr && mapGen.nGenome >= 500000000ULL && (((readNmates == 2 && chimImpNow && winMinKeepScore > 0) || (readNmates == 1 && P.pCh.segmentMin > 0 && trBest->maxScore >= (intScore)P.pCh.segmentMin)) && nwa <= 256U && !P.var.yes && P.outFilterBySJoutStage != 2 &&
                     !P.alignEndsType.ext[0][0] && !P.alignEndsType.ext[0][1] &&
-                    !P.alignEndsType.ext[1][0] && !P.alignEndsType.ext[1][1]) {
+                    !P.alignEndsType.ext[1][0] && !P.alignEndsType.ext[1][1])) {
                     const char* RseqK = R[trA.roStr == 0 ? 0 : 2];
                     const char* GseqK = mapGen.G;
                     const uint lenL_k = (readNmates == 2) ? ((trA.roStr == 0) ? readLength[0] : readLength[1]) : Lread;
@@ -2807,6 +2821,12 @@ extern "C" void gpubio_set_preresolved_sa(const uint64_t* ptr) {
                 stitchWindowAligns(0, nWA[iW], 0, WAincl, 0, 0, trA, Lread, WA[iW], R[trA.roStr==0 ? 0:2], mapGen, P, trAll[iW1], nWinTr+iW1, this);
             }'''
         sp = sp.replace(old_call, fast_nwa1, 1)
+    a = "    bool useTwoPassPE = (readNmates == 2 && nW > 1 && nW <= kMaxWinLocalBuf);"
+    b = "    bool useTwoPassPE = (mapGen.nGenome >= 500000000ULL) && (readNmates == 2 && nW > 1 && nW <= kMaxWinLocalBuf);"
+    if a in sp: sp = sp.replace(a, b, 1)
+    a = "    bool useWinOrder = (nW > 1 && nW <= kMaxWinLocalBuf);"
+    b = "    bool useWinOrder = (mapGen.nGenome >= 500000000ULL) && (nW > 1 && nW <= kMaxWinLocalBuf);"
+    if a in sp: sp = sp.replace(a, b, 1)
     sp_p.write_text(sp)
     print(f"[OK] Patched {sp_p} with Strike 6E (nWA==1 inline fast-path)")
 
@@ -5236,6 +5256,7 @@ uint32 Transcriptome::quantAlign(Transcript &aG, Transcript *aTall) {
 
 def main():
     src_dir = Path(sys.argv[1])
+    patch_stitch_header(src_dir)
     patch_stitch_window_aligns(src_dir)
     patch_stitch_pieces(src_dir)
     patch_stitch_align_to_transcript(src_dir)
