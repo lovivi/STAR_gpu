@@ -2803,61 +2803,44 @@ kernel void star_mmp_compact_merged_kernel(
                                          ((s0 + 2U * gb_u32(p_sum.fast_mm_left)) > 22U + (p_sum.fast_ok == 2U ? 2U : 0U))) &&
                                         (2U * ow_ub_rt0 < rt_chim_thr);
                     bool rt_res_ok = ((p_sum.fast_pad & 0x80000000U) != 0U) &&
+                                     (ow_ub_pe0 + 60U < m_len_exp) &&
                                      (ow_ub_rt0 < 13U || rt_chim_drop || (s0 < 15U && (2U * s0 + 2U * gb_u32(p_sum.fast_mm_left) < 20U))) &&
                                      (n_ov_rt > ow_ub_rt0 + (p_sum.fast_ok == 2U ? 4U : (g_pen_u64(gb_u64(n_ov_rt)) + 1U)) + 2U * gb_u32(p_sum.fast_mm_left));
-                    gb_u32 rt_max_ex = max(gb_u32(p_sum.fast_sj_split0), (n_ov_rt > gb_u32(p_sum.fast_sj_split0)) ? (n_ov_rt - gb_u32(p_sum.fast_sj_split0)) : 0U);
-                    bool rt_tail_ok = ((p_sum.fast_pad2 & 4U) != 0U) && (p_sum.fast_mm_left <= 3U) && (n_ov_rt > 20U) &&
-                                      ((p_sum.fast_pad & 0x80000000U) != 0U) &&
-                                      (p_sum.fast_ok == 1U || ow_ub_rt0 < 13U || (rt_max_ex + ow_ub_rt0 + 20U < rt_chim_thr && 2U * ow_ub_rt0 < rt_chim_thr)) &&
-                                      (n_ov_rt > ow_ub_rt0 + (p_sum.fast_ok == 2U ? 4U : (g_pen_u64(gb_u64(n_ov_rt)) + 1U)) + 2U * gb_u32(p_sum.fast_mm_left));
-                    bool rt_pe_nc = (p_sum.fast_ok == 1U) ? ((s0 + 2U * gb_u32(p_sum.fast_mm_left)) <= 3U)
-                                                          : ((s0 + 2U * gb_u32(p_sum.fast_mm_left)) <= 4U);
-                    bool rt_geom = (no_chim_p || rt_res_ok || rt_tail_ok || rt_pe_nc) &&
+                    bool rt_geom = (p_sum.fast_ok == 1U) && (p_sum.fast_mm_left == 0U) && (p_sum.n_a <= 200ULL) &&
+                                   (no_chim_p || rt_res_ok) &&
                                    ((p_sum.fast_clip_l0 | p_sum.fast_clip_r1) == 0U) &&
                                    (gb_u32(p_sum.fast_clip_r0) == s0) && (gb_u32(p_sum.fast_clip_l1) == s0) &&
                                    (p_sum.fast_g_left == p_sum.fast_g_right + gb_u64(s0));
                     if (rt_geom) {
-                        if (p_sum.fast_ok == 1U) {
-                            do_skip = true;
-                            do_skip_nc = (rt_res_ok && rt_chim_drop);
-                        } else if (p_sum.fast_ok == 2U && p_sum.fast_sj_id0 != kNoSjId &&
-                                   p_sum.fast_sj_id0 == p_sum.fast_sj_id1 &&
-                                   p_sum.fast_sj2_id0 == kNoSjId && p_sum.fast_sj2_id1 == kNoSjId) {
-                            do_skip = true;
-                            do_skip_nc = (rt_res_ok && rt_chim_drop);
-                        }
+                        do_skip = true;
+                        do_skip_nc = (rt_res_ok && rt_chim_drop);
                     }
-                } else if ((p_sum.fast_pad2 & 2U) != 0U && (p_sum.fast_ok == 1U || p_sum.fast_ok == 2U) && n_ov_rt >= 12U &&
+                } else if ((p_sum.fast_pad2 & 2U) != 0U && (p_sum.fast_ok == 1U) && p_sum.n_a <= 200ULL && n_ov_rt >= 12U &&
                            ((p_sum.fast_clip_l0 | p_sum.fast_clip_r1) == 0U) &&
                            gb_u32(p_sum.fast_clip_l1) <= s0 && gb_u32(p_sum.fast_clip_r0) <= s0 &&
                            (gb_u32(p_sum.fast_clip_l1) + gb_u32(p_sum.fast_clip_r0) + 20U <= m_len_exp) &&
                            (p_sum.fast_g_left == p_sum.fast_g_right + gb_u64(s0))) {
-                    bool inv_mm_ok = (p_sum.fast_clip_l1 < 5U && p_sum.fast_clip_r0 < 5U && (p_sum.fast_mm_left == 0U || p_sum.fast_mm_right == 0U)) ||
-                                     (gb_u32(p_sum.fast_clip_l1) == s0 && gb_u32(p_sum.fast_clip_r0) == s0 && p_sum.fast_mm_left == p_sum.fast_mm_right);
-                    gb_u32 m_mm = (gb_u32(p_sum.fast_clip_l1) == s0 && gb_u32(p_sum.fast_clip_r0) == s0) ? gb_u32(p_sum.fast_mm_left) : tot_mm;
+                    bool inv_mm_ok = (tot_mm == 0U) &&
+                                     ((p_sum.fast_clip_l1 < 5U && p_sum.fast_clip_r0 < 5U) ||
+                                      (gb_u32(p_sum.fast_clip_l1) == s0 && gb_u32(p_sum.fast_clip_r0) == s0));
+                    gb_u32 m_mm = 0U;
                     gb_u32 kept_inv = m_len_exp - gb_u32(p_sum.fast_clip_l1) - gb_u32(p_sum.fast_clip_r0);
-                    bool inv_spl_ok = (p_sum.fast_ok == 1U) ||
-                                      (p_sum.fast_sj_id0 != kNoSjId && p_sum.fast_sj_id0 == p_sum.fast_sj_id1 &&
-                                       p_sum.fast_sj2_id0 == kNoSjId && p_sum.fast_sj2_id1 == kNoSjId &&
-                                       gb_u32(p_sum.fast_sj_split1) == s0 + gb_u32(p_sum.fast_sj_split0) &&
-                                       kept_inv >= 66U && (kept_inv * 100U) >= (m_len_exp * 67U));
                     gb_u32 ow_ub_per = (p_sum.fast_pad & 0xFFFFU);
                     gb_u32 ow_ub_m1r = (p_sum.fast_pad >> 16U) & 0x3FFFU;
                     gb_u32 ow_ub_rt  = (ow_ub_m1r > 0U) ? min(ow_ub_per, ow_ub_m1r + s0 + 2U) : ow_ub_per;
                     gb_u32 min_c_inv = min(gb_u32(p_sum.fast_clip_l1), gb_u32(p_sum.fast_clip_r0));
-                    gb_u32 inv_s_win = (kept_inv > 2U * m_mm) ? (kept_inv - 2U * m_mm) : 0U;
+                    gb_u32 inv_s_win = kept_inv;
                     gb_u32 inv_chim_thr = max(m_len_exp > 20U ? (m_len_exp - 20U) : 0U, inv_s_win + 10U);
-                    bool inv_chim_drop = ((gb_u32(p_sum.fast_clip_l1) + gb_u32(p_sum.fast_clip_r0) + 2U * m_mm > ow_ub_rt + 20U + (p_sum.fast_ok == 2U ? 2U : 0U)) ||
-                                          ((min_c_inv + 2U * m_mm) > 22U + (p_sum.fast_ok == 2U ? 2U : 0U))) &&
+                    bool inv_chim_drop = ((gb_u32(p_sum.fast_clip_l1) + gb_u32(p_sum.fast_clip_r0) > ow_ub_rt + 20U) ||
+                                          (min_c_inv > 22U)) &&
                                          (2U * ow_ub_rt < inv_chim_thr);
                     bool inv_ow_ok = ((p_sum.fast_pad & 0x80000000U) != 0U) &&
+                                     (ow_ub_per + 60U < m_len_exp) &&
                                      (ow_ub_rt < 13U || inv_chim_drop ||
                                       (p_sum.fast_clip_l1 < 15U && p_sum.fast_clip_r0 < 15U &&
-                                       (gb_u32(p_sum.fast_clip_l1) + gb_u32(p_sum.fast_clip_r0) + 2U * m_mm) < (p_sum.fast_ok == 2U ? 15U : 20U)) ||
-                                      (((p_sum.fast_pad2 & 4U) != 0U) && m_mm <= 3U)) &&
-                                     (kept_inv > ow_ub_rt + (p_sum.fast_ok == 2U ? 4U : (g_pen_u64(gb_u64(kept_inv)) + 1U)) + 2U * m_mm);
-                    bool inv_pe_nc = (p_sum.fast_ok == 1U) && ((s0 + tot_mm) <= 3U);
-                    if (inv_mm_ok && inv_spl_ok && (no_chim_p || inv_ow_ok || inv_pe_nc)) {
+                                       (gb_u32(p_sum.fast_clip_l1) + gb_u32(p_sum.fast_clip_r0)) < 20U)) &&
+                                     (kept_inv > ow_ub_rt + g_pen_u64(gb_u64(kept_inv)) + 1U);
+                    if (inv_mm_ok && (no_chim_p || inv_ow_ok)) {
                         ReadSeedSummary m_sum;
                         m_sum.n_a = 0; m_sum.n_um0 = 0; m_sum.n_um1 = 0;
                         m_sum.uniq_lmax = 0; m_sum.uniq_lmax_ind = 0;
