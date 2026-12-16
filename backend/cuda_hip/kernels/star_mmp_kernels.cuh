@@ -107,14 +107,18 @@ GPUBIO_GLOBAL void star_mmp_certify_contig_kernel(
                 summaries[r_idx].fast_t_span  = sum.fast_t_span;
             }
         }
-        // Strike 51B: Compact high-repeat / outside-window reads (fp==2|13) for Pass 2R 32-lane warp rescue
+        // Strike 51B + SE hit-rate: Compact high-repeat / outside-window reads (fp==2|13;
+        // single-end reads also fp==14, mirroring the Pass-3R merged-SE selection) for 32-lane warp rescue.
+        // Primary SE reads with large outside windows were previously dropped at fp=14 without rescue.
+        const bool se_read = (l_m0 >= l_read);
         if (rescue_ids != nullptr && rescue_cnt != nullptr &&
-            (fp == 2U || fp == 13U)) {
-            if (sum.n_a > 0ULL && sum.n_a <= 4096ULL) {
+            (fp == 2U || fp == 13U || (fp == 14U && se_read))) {
+            const gb_u64 na_lim = (fp == 14U) ? 24576ULL : 4096ULL;
+            if (sum.n_a > 0ULL && sum.n_a <= na_lim) {
                 gb_u32 dst = gpubio_atomic_add_u32(rescue_cnt, 1U);
                 rescue_ids[dst] = r_idx;
-            } else if (sum.n_a > 4096ULL) {
-                summaries[r_idx].fast_pad = (fp == 13U) ? 27U : 16U;
+            } else if (sum.n_a > na_lim) {
+                summaries[r_idx].fast_pad = (fp == 14U) ? 28U : ((fp == 13U) ? 27U : 16U);
             }
         }
     }
