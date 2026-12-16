@@ -2706,10 +2706,10 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
     __shared__ gb_u64 s_out_g[256];
     __shared__ gb_u8  s_out_meta[256];
     __shared__ gb_u32 s_out_pk[256];
-    __shared__ gb_u32 s_ow_cnt[64][2];
-    __shared__ gb_u8  s_ow_p2a[64][2];
-    __shared__ gb_u64 s_ow_hitg[64][2][5];
-    __shared__ gb_u32 s_ow_ub[64];
+    __shared__ gb_u32 s_ow_cnt[128][2];
+    __shared__ gb_u8  s_ow_p2a[128][2];
+    __shared__ gb_u64 s_ow_hitg[128][2][5];
+    __shared__ gb_u32 s_ow_ub[128];
     __shared__ gb_u32 s_cnts[4];
     __shared__ gb_u32 s_out_cov[10];
     __shared__ gb_u32 s_bi;
@@ -2748,7 +2748,7 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
         // P0-1 fix: Phase 2b can add additional outside-window diagonals; all
         // unused slots must hold a sentinel so the atomic dedup below knows
         // which slots are free. 640 u64 = 5 KB shared, 20 stores/lane.
-        for (gb_u32 ii = lane; ii < 64U * 2U * 5U; ii += 32U) {
+        for (gb_u32 ii = lane; ii < 128U * 2U * 5U; ii += 32U) {
             (&s_ow_hitg[0][0][0])[ii] = ~0ULL;
         };
         __syncthreads();
@@ -3002,7 +3002,7 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
                         }
                     }
                     if (!merged) {
-                        if (nu < 64U) {
+                        if (nu < 128U) {
                             s_out_g[nu]    = wg;
                             s_out_meta[nu] = wm;
                             s_ow_cnt[nu][0] = (nf == 0U) ? (valid_diag ? 1U : 8U) : 0U;
@@ -3379,7 +3379,7 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
                 return false;
             };
             auto check_se_tail_kadane_safe = [&](gb_u32 c_l0, gb_u32 c_r0, gb_u8 mm_l, gb_u32 kept_tot, bool is_contig, gb_u32 n_sj, gb_u32 max_sub_ex) -> bool {
-                if (mm_l > 3U || n_ow == 0U || n_ow > 64U) return false;
+                if (mm_l > 3U || n_ow == 0U || n_ow > 128U) return false;
                 gb_u32 m_sc_ub = (kept_tot + 2U * n_sj > 2U * gb_u32(mm_l)) ? (kept_tot + 2U * n_sj - 2U * gb_u32(mm_l)) : 0U;
                 gb_u32 rt_drop_u = params.chim_nonchim_score_drop_min;
                 gb_u32 drop_thr = (l_read > rt_drop_u) ? (l_read - rt_drop_u) : 0U;
