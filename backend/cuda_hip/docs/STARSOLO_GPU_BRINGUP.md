@@ -21,6 +21,8 @@
 | `75aabb9` | `diag(solo)`: fallback n_a×fast_pad and outcome-class diagnostics (P0-1) |
 | `0b199b1` | `fix(rescue)`: dedup Phase 2b outside-window diagonals (false fp21) |
 | `67c560e` | `perf(rescue)`: raise unique outside-window capacity 64→128 (fp20; full hits +591k) |
+| `2c46b6c` | `fix(parity)`: small-genome safe mode — TAIR10 PE100 CPU stitch opts + GPU fast certifiers gated |
+| `b6d836c` | `fix(parity)`: scope safe mode to short-read small non-chimeric runs (restores 32MB bulk fast paths) |
 
 ### What is enabled / changed
 
@@ -165,9 +167,56 @@ P0-2 I/O measurement (from cap128 MetalTimer): `prodWait=0.132s`,
 Input/decompression is not the current bottleneck (producer stays ahead);
 keep `zcat`; revisit only after CPU fallback drops below ~170s.
 
-Pending dataset: Arabidopsis TAIR10 (PRJEB19974 / SRR4420293, 16,473,386 PE100
-reads, index `dx_tair10_sjdb99`) must also be validated/debugged for 0-DIFF and
-performance; its data/index path has not yet been located on this host.
+## 2c. Arabidopsis TAIR10 validation (2026-12-17, commits `2c46b6c`, `b6d836c`)
+
+Dataset supplied by the user: `SRR4420293`, 16,473,386 PE100 reads, ENA metadata
+actually reports `PRJNA348194` / `GSM2343000` (`col_1`), not PRJEB19974; SRR4420293
+read count matches the user's description exactly. Downloaded R1/R2 (md5 checked,
+gzip OK) and built the TAIR10 index from Ensembl Plants release-57 genome FASTA +
+GTF (`genomeSAindexNbases 12`, `sjdbOverhang 99`), workspace
+`/path/to/scratch/tair10_bench`, index `idx/dx_tair10_sjdb99`
+(`logs/index_tair10.log`). If the colleague has a different prebuilt
+`dx_tair10_sjdb99`, re-run these parity checks against that exact index.
+
+Initial validation exposed two small-genome parity issues not seen on human data:
+
+1. **CPU path**: with TAIR10 PE100 repeats/chloroplast reads, the project CPU stitch
+   optimizations (factorized PE path, window reorder/two-pass, fail cache, B&B/cache/
+   dominance, etc.) changed alignment selection/order. Vanilla CPU vs our CPU path
+   had 15,928 raw differing reads in the per-read dump; after disabling the unsafe
+   options for small-genome short reads, the full CPU-safe run is byte-identical
+   (`SJ.out.tab`, `ReadsPerGene.out.tab`) and Log mapping metrics identical.
+2. **GPU certifiers**: even after CPU safe mode, the GPU primary/multimap/rescue/
+   spliced certifiers mis-certified 27 mapped reads on TAIR10 repeats (raw dump diff
+   was 87 reads, 27 actually mapped). All GPU fast certifiers are now gated for
+   small (<500 Mb) non-chimeric PE100/short-read runs via `seed_params.cert_flags`
+   bit4; reads fall back to the exact CPU-safe path. Seed search/pre-resolved SA still
+   run on GPU.
+
+Final validation (`STAR_cuda_solo_0diff`, 16T, `GPUBIO_CUDA_TIER=full`, same STAR args):
+
+- **CPU-safe vs vanilla `STAR_cpu`**: `SJ.out.tab` and `ReadsPerGene.out.tab` byte-
+  identical; Log mapping metrics identical (`runs/tair_cpu_safe`).
+- **GPU (`--useMetal Yes`) vs vanilla CPU**: `SJ.out.tab`, `ReadsPerGene.out.tab`
+  byte-identical, Log mapping metrics identical (`runs/tair_gpu_0diff`); per-read
+  parity dump (`parity/gpu_0diff.bin` vs `parity/vanilla_cpu.bin`, 16,473,386 slots)
+  reports **0 differing reads** (`parity/gpu_0diff_vs_vanilla.diff.tsv`; 1 empty row
+  from header/format). Output config tested `--outSAMtype None --quantMode GeneCounts`;
+  per-read alignment signature confirms alignment identity, but a separate full SAM/BAM
+  binary diff was not run.
+- **Wall time**: GPU **47.692 s** vs warm vanilla CPU **144.860 s** (**3.04×**);
+  cold first CPU baseline 149.087 s. GPU fast-path hit count is necessarily 0 for
+  this safe TAIR mode (`Tier-2/3 hits=0`), but GPU seed search + pre-resolved SA and
+  CPU fallback still deliver ~3× over vanilla CPU.
+- **Bulk 32MB 2M after refinement**: the initial small-genome gate also caught the
+  synthetic 32MB PE150 chimeric benchmark; restricting safe mode to
+  `readLength[0] <= 100` / non-chimeric restored its fast paths. Final binary:
+  SJ, GeneCounts, sorted Chimeric **0-DIFF** (`runs/final_0diff_32mb`, 3.469 s).
+- **PRJNA182344 500k PE101 bulk**: SJ/GeneCounts/Log 0-DIFF with final binary
+  (`runs/final_0diff_bulk500k`); 500k solo `solo500k_check.sh` PASS
+  (`runs/solo500k/final_0diff_500k_v2`, 10.032 s). Human full-3B code paths are
+  unchanged (safe gates require nGenome < 500 Mb); cap128 full-3B 0-DIFF remains the
+  latest full-3B validation.
 
 ## 3. Root-cause evidence for the parity fixes (`0f9cdfd`, `8dadb7a`)
 
@@ -255,6 +304,12 @@ GPUBIO_CUDA_TIER=full ./STAR_cuda_solo_perf2 --runThreadN 16 --genomeDir grch38/
   --soloBarcodeReadLength 0 --soloCBwhitelist /path/to/um_scrna/ref/3M-february-2018.txt \
   --outSAMtype None --useMetal Yes --outFileNamePrefix runs/full_solo_gpu_perf2/
 ```
+
+TAIR10 artifacts: `/path/to/scratch/tair10_bench/{fastq,ref,idx,logs}`, runs
+`runs/cpu_basic` (vanilla CPU), `runs/cpu_warm` (warm CPU timing), `runs/tair_cpu_safe`,
+`runs/tair_gpu_0diff`, parity dumps/diffs in `parity/`, plus candidate subsets
+`parity/cpu_vanilla_cands_*`, `parity/gpu_cands_*`, and `runs/final_0diff_32mb`,
+`runs/final_0diff_bulk500k`.
 
 Artifacts: `runs/full_solo_gpu_cap128` (latest validated full, 0-DIFF),
 `runs/full_solo_gpu_perf2` (P0-3 full, 0-DIFF),
