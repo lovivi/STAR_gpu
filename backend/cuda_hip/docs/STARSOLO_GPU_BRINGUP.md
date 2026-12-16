@@ -16,6 +16,7 @@
 | `e5598cd` | `perf(se)`: raise `fp=13` rescue seed-hit limit for SE to 24576 (matches `fp=14`) |
 | `100a9bc` | `test(parity)`: per-read CPU/GPU mapping-signature dump + helpers |
 | `0f9cdfd` | `fix(parity)`: unify window bounds; route non-exact SE spliced fast paths to CPU |
+| `8dadb7a` | `fix(parity)`: do not dominance-prune fewer-exon stitch prefixes (P1-4, full 3B 0-DIFF) |
 
 ### What is enabled / changed
 
@@ -63,28 +64,25 @@ Bulk regressions:
 
 Full 3B reads `SRR31868843` (16T, `zcat`, `--outSAMtype None`):
 
-- Production build `runs/full_solo_gpu_final` (`STAR_cuda_solo_final`, no parity dump):
-  wall **446.184 s (7m26s)** → **3.06× vs archived vanilla CPU 1366.82 s**;
-  `PhaseTimer`: `mapRun=397.6s`, Solo counting 43.5s; GPU_SM avg 32.01%, VRAM max 32.4 GiB.
+- Production build `runs/full_solo_gpu_final2` (`STAR_cuda_solo_final2`, no parity dump):
+  wall **404.295 s (6m44s)** → **3.38× vs archived vanilla CPU 1366.82 s**
+  (vs the fresh full vanilla CPU validation run `runs/full_cpu_vanilla` 1440.94 s: **3.56×**);
+  `PhaseTimer`: `mapRun=358.2s`, Solo counting 41.3s; GPU_SM avg 31.97%, VRAM max 32.4 GiB.
 - Tier-2/3 hits **167,130,183 / 300,706,166 (55.58%)**, all contiguous (`contig=167,130,183`,
   `sjdb=0`, `novel=0`) after the spliced-path gates.
-- **Per-read parity vs CPU path** (`runs/full_parity_gpu_fb2` dump vs `runs/parity/full_cpu.bin`
-  from `runs/full_parity_cpu`, 300,706,166 reads): **0 differences** (0 nTr, 0 unmap, 0 sig).
-  All `Solo.out/Gene` files (including raw and filtered matrices), `SJ.out.tab` and
-  `Summary.csv` are byte-identical between GPU and the CPU path.
-- **Vs archived vanilla CPU**: Summary and all Solo outputs match the CPU path; the only
-  differences are 3 pre-existing CPU-path reads (`P1-4`): unique +3 (`270,021,578` vs
-  `270,021,575`), multi −3 (`11,408,422` vs `11,408,425`), splices Total +3, GT/AG +3,
-  `SJ.out.tab` 3 lines (`chr17:314779-316847` and `chr17:315201-316877`). These are not
-  introduced by the GPU fast paths (our `--useMetal No` CPU path has the same 3), and are the
-  known `apply_stitch_opts.py` pruning residual documented in handover issue P1-4.
-- **Direct vanilla-CPU raw validation**: a fresh full `STAR_cpu` raw run (`runs/full_cpu_vanilla`,
-  wall 1440.94 s) produces byte-identical `Solo.out/Gene` (Summary, raw/filtered barcodes,
-  features and matrices, Features.stats), `Barcodes.stats` and `UMIperCellSorted.txt` to
-  `runs/full_solo_gpu_final`; only the above 3-read SJ/Log shift remains. So full raw Solo output
-  is **0-DIFF vs vanilla CPU**, with the known 3-read P1-4 residual confined to SJ/Log.
+- **Strict 0-DIFF vs vanilla STAR_cpu** after the dominance-prune fix (`8dadb7a`):
+  all `Solo.out/Gene` files (Summary, raw/filtered barcodes, features and matrices,
+  Features.stats), `Barcodes.stats`, `UMIperCellSorted.txt` and `SJ.out.tab` are byte-identical
+  to `runs/full_cpu_vanilla`; `Log.final.out` mapping metrics are identical (only the runtime
+  timestamp / mapping-speed lines differ). The fresh full vanilla-CPU raw run
+  (`runs/full_cpu_vanilla`, wall 1440.94 s) is the direct raw-matrix baseline.
+- The GPU-vs-CPU-path per-read dump comparison (run on the gated build before the dominance fix:
+  `runs/full_parity_gpu_fb2` vs `runs/parity/full_cpu.bin`, 300,706,166 reads) has **0
+  differences** (0 nTr, 0 unmap, 0 sig); the only remaining CPU-path differences were the 3
+  P1-4 reads fixed in `8dadb7a` (section 3).
+- **500k solo**: `Solo500k` check PASS; bulk regressions (32MB 2M, PRJNA500k) unchanged.
 
-## 3. Root-cause evidence for the parity fix (`0f9cdfd`)
+## 3. Root-cause evidence for the parity fixes (`0f9cdfd`, `8dadb7a`)
 
 Full-3B per-read dump comparison between the pre-fix safe branch (`e5598cd`) and the CPU path
 found **36 differing reads** (`runs/parity/full_cpu_vs_safe.diff.tsv`):
@@ -101,12 +99,25 @@ found **36 differing reads** (`runs/parity/full_cpu_vs_safe.diff.tsv`):
 - Gating those two SE spliced-unique paths (plus window unification) leaves **0 GPU-vs-CPU-path
   read differences** on the full 3B and on the 36-read candidate set
   (`runs/parity/candidates`, extracted read pairs; CPU/GPU SAM identical).
-- The remaining 3 differences vs vanilla CPU are entirely on the CPU path and predate this work
-  (same in old `ours`); Summary/raw matrix are unaffected.
 
-Performance/coverage cost of the gating: Tier-2/3 hits fall from 62.2% (safe pre-gate) to
-55.6%, and full wall rises from ~390 s to ~446 s (run-to-run cache variance ~±15 s). Recovering
-these spliced hits safely requires adding contiguous/shifted-alternative checks to the spliced
+**P1-4 final 3 reads (CPU path dominance prune)** — the last residual vs vanilla CPU was three
+identical reads `SRR31868843.60832058`, `.60838367`, `.60843142`. Vanilla CPU maps them multi with
+two equal AS=111 alignments:
+
+- `chr17:315121 10S80M1677N24M2D36M`
+- `chr17:314729 10S50M2069N54M2D36M`
+
+Our CPU path (and old `ours`) kept only the second. Diagnostic counters on the 3 reads showed
+`sw_dom_pruned` (`dom_cut=3`) at `iA=29/nA=36`: the current prefix had score 65, NM 5, 2 exons,
+while the cached best prefix had score 69, NM 3, 3 exons; `noExonCap` let the prune ignore the
+exon-count difference, but the 2-exon path extends to a tied valid alignment. Fix (`8dadb7a`):
+require `tr.nExons >= e.bestExons` unconditionally in the dominance prune. Verification:
+691 junction-spanning candidate reads (`runs/parity/p14_map`) now match vanilla CPU SAM exactly
+(0 differing reads, previously 3); full 3B then became 0-DIFF (section 2).
+
+Performance/coverage cost of the spliced-path gating: Tier-2/3 hits fall from 62.2% (safe
+pre-gate) to 55.6%, and full wall is ~404–446 s (run-to-run cache variance). Recovering these
+spliced hits safely requires adding contiguous/shifted-alternative checks to the spliced
 certifiers (see Open follow-ups).
 
 **Historical experimental branch** (`exp/se-primary-certifier`, `2b233ba` + `b23b16f`): wiring the
@@ -121,7 +132,7 @@ is preserved only as evidence.
 
 ```bash
 # normal build (no instrumentation)
-bash backend/cuda_hip/scripts/build_star_gpu.sh --force-cuda --output STAR_cuda_solo_final
+bash backend/cuda_hip/scripts/build_star_gpu.sh --force-cuda --output STAR_cuda_solo_final2
 
 # diagnostic build (per-read CPU/GPU mapping signature dump)
 bash backend/cuda_hip/scripts/build_star_gpu.sh --force-cuda --parity-dump \
@@ -147,34 +158,33 @@ are documented in `include/gpubio_diff_dump.h`, `scripts/apply_parity_dump.py` a
 
 ```bash
 # 500k STARsolo parity regression
-bash backend/cuda_hip/scripts/solo500k_check.sh /path/to/STAR_gpu/STAR_cuda_solo_final mytag
+bash backend/cuda_hip/scripts/solo500k_check.sh /path/to/STAR_gpu/STAR_cuda_solo_final2 mytag
 
 # full 3B
-GPUBIO_CUDA_TIER=full ./STAR_cuda_solo_final --runThreadN 16 --genomeDir grch38/idx \
+GPUBIO_CUDA_TIER=full ./STAR_cuda_solo_final2 --runThreadN 16 --genomeDir grch38/idx \
   --readFilesIn /path/to/scratch/bench_solo_SRR31868843/fq/SRR31868843_2.fastq.gz \
                 /path/to/scratch/bench_solo_SRR31868843/fq/SRR31868843_1.fastq.gz \
   --readFilesCommand zcat --soloType CB_UMI_Simple --soloCBlen 16 --soloUMIlen 12 \
   --soloBarcodeReadLength 0 --soloCBwhitelist /path/to/um_scrna/ref/3M-february-2018.txt \
-  --outSAMtype None --useMetal Yes --outFileNamePrefix runs/full_solo_gpu_final/
+  --outSAMtype None --useMetal Yes --outFileNamePrefix runs/full_solo_gpu_final2/
 ```
 
-Artifacts: `runs/full_solo_gpu_final` (current prod full), `runs/full_parity_gpu_fb2` (gated
-full + dump), `runs/full_parity_cpu` (CPU-path full + dump), `runs/parity/` (dump files,
-diff lists, 36-read candidate set), `runs/full_cpu_vanilla` (vanilla CPU raw baseline),
-`runs/solo500k/` (per-iteration diagnostics), `runs/sub10m/` (10M differential SAM).
+Artifacts: `runs/full_solo_gpu_final2` (current prod full, 0-DIFF), `runs/full_cpu_vanilla`
+(fresh vanilla CPU raw 0-DIFF baseline), `runs/full_parity_gpu_fb2` (gated full + dump),
+`runs/full_parity_cpu` (CPU-path full + dump), `runs/parity/` (dump files, diff lists,
+36-read candidate set, 691-read P1-4 candidate set and SAMs), `runs/solo500k/` (per-iteration
+diagnostics), `runs/sub10m/` (10M differential SAM).
 
 ## 5. Open follow-ups
 
-1. **Strict vanilla-CPU 0-DIFF (P1-4, 3 reads)**: the remaining `unique +3` / `SJ` 3-line
-   difference comes from the CPU-side `apply_stitch_opts.py` pruning upper bounds (not GPU fast
-   paths). Fixing it requires extracting/analyzing those chr17 reads and tightening/reverting
-   the relevant pruning bound. Summary/raw matrices are already unaffected.
-2. **Recover safe spliced hit rate**: add explicit contiguous/shifted-splice alternative checks
+1. **Recover safe spliced hit rate**: add explicit contiguous/shifted-splice alternative checks
    (or an exact fallback verifier) to the primary and rescue SE spliced certifiers, then
-   re-enable; currently gated for parity (~20M full-3B hits / ~6.6 pp and ~50 s wall are on the
-   table). Any re-enable must pass the full-3B per-read dump + Summary/SJ/Log gates.
-3. **AMD ROCm/HIP**: no `hipcc`/ROCm device is available on this host, so the post-`c5d6e9b`
+   re-enable; currently gated for parity (~20M full-3B hits / ~6.6 pp are on the table). Any
+   re-enable must re-pass the full-3B per-read dump + Summary/SJ/Log 0-DIFF gates.
+2. **AMD ROCm/HIP**: no `hipcc`/ROCm device is available on this host, so the post-`c5d6e9b`
    solo changes have not been rebuilt on RX 7900 XTX. The changed kernels use portable `gb_*`
    primitives only; run `scripts/vps_hip_final_verify.sh` on the AMD host.
-4. The `exp/se-primary-certifier` branch stays unmerged; any future CPU-compatible SE multi-locus
+3. The `exp/se-primary-certifier` branch stays unmerged; any future CPU-compatible SE multi-locus
    work must also update the spliced parity checks above.
+4. The dominance-prune fix (`8dadb7a`) is conservative; if profiling shows CPU fallback cost
+   from fewer prunes, refine `sw_dom_pruned` with an exact state key rather than reverting it.
