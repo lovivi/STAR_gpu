@@ -20,6 +20,7 @@
 | `86dfc76` | `perf(solo)`: parallelize Gene input ingestion + per-CB UMI collapse (P0-3; quants 41.3s→8.75s) |
 | `75aabb9` | `diag(solo)`: fallback n_a×fast_pad and outcome-class diagnostics (P0-1) |
 | `0b199b1` | `fix(rescue)`: dedup Phase 2b outside-window diagonals (false fp21) |
+| `67c560e` | `perf(rescue)`: raise unique outside-window capacity 64→128 (fp20; full hits +591k) |
 
 ### What is enabled / changed
 
@@ -67,7 +68,12 @@ Bulk regressions:
 
 Full 3B reads `SRR31868843` (16T, `zcat`, `--outSAMtype None`):
 
-- **Current production build (P0-3, `86dfc76`)**: `runs/full_solo_gpu_perf2`
+- **Latest validated build (P0-3 + rescue dedup + cap128, `67c560e`)**: `runs/full_solo_gpu_cap128`
+  (`STAR_cuda_solo_cap128`, no parity dump): wall **370.887 s (6m11s)** →
+  **3.69× vs archived CPU 1366.82 s / 3.89× vs fresh CPU 1440.94 s**;
+  `PhaseTimer mapRun=356.823s, quants=8.690s`; GPU_SM avg 35.08%, VRAM max 32.4 GiB;
+  Tier hits **167,753,737 / 300,706,166 (55.79%)**. Full 3B strict 0-DIFF verified.
+- **P0-3 build (pre-dedup/cap128, `86dfc76`)**: `runs/full_solo_gpu_perf2`
   (`STAR_cuda_solo_perf2`, no parity dump):
   wall **371.972 s (6m12s)** → **3.67× vs archived vanilla CPU 1366.82 s**
   (vs the fresh vanilla CPU validation run `runs/full_cpu_vanilla` 1440.94 s: **3.87×**);
@@ -146,6 +152,16 @@ still 0-DIFF vs vanilla CPU. Full wall was 375.9s (`mapRun=362.2s` vs perf2
 (exact switching DP for multi-diagonal upper bounds + `nu<=256`/2Mbp bitset,
 and CPU `stitchWindowSeeds` safe upper-bound pre-pruning) is a next-step
 project, not yet implemented.
+
+Rescue capacity cap128 (`67c560e`): 128 unique outside windows (raw list still
+256), keeping Phase 2b dedup and exact bounds unchanged. 500k hits
+278,457→279,398 (+941); full 3B hits 167,753,737, wall 370.887s, still strict
+0-DIFF. Cap 256 was tested on 500k: only +14 hits over 128 (not used).
+
+P0-2 I/O measurement (from cap128 MetalTimer): `prodWait=0.132s`,
+`prodLoad=168.654s`, `gpuWait=0.378s`, `cpuConsume=353.363s`, `loopTotal=354.160s`.
+Input/decompression is not the current bottleneck (producer stays ahead);
+keep `zcat`; revisit only after CPU fallback drops below ~170s.
 
 Pending dataset: Arabidopsis TAIR10 (PRJEB19974 / SRR4420293, 16,473,386 PE100
 reads, index `dx_tair10_sjdb99`) must also be validated/debugged for 0-DIFF and
@@ -238,7 +254,8 @@ GPUBIO_CUDA_TIER=full ./STAR_cuda_solo_perf2 --runThreadN 16 --genomeDir grch38/
   --outSAMtype None --useMetal Yes --outFileNamePrefix runs/full_solo_gpu_perf2/
 ```
 
-Artifacts: `runs/full_solo_gpu_perf2` (current prod full, P0-3, 0-DIFF),
+Artifacts: `runs/full_solo_gpu_cap128` (latest validated full, 0-DIFF),
+`runs/full_solo_gpu_perf2` (P0-3 full, 0-DIFF),
 `runs/full_solo_gpu_final2` (pre-P0-3 baseline, 0-DIFF), `runs/full_cpu_vanilla`
 (fresh vanilla CPU raw 0-DIFF baseline), `runs/full_parity_gpu_fb2` (gated full + dump),
 `runs/full_parity_cpu` (CPU-path full + dump), `runs/parity/` (dump files, diff lists,
