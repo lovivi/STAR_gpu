@@ -23,6 +23,7 @@
 | `67c560e` | `perf(rescue)`: raise unique outside-window capacity 64→128 (fp20; full hits +591k) |
 | `2c46b6c` | `fix(parity)`: small-genome safe mode — TAIR10 PE100 CPU stitch opts + GPU fast certifiers gated |
 | `b6d836c` | `fix(parity)`: scope safe mode to short-read small non-chimeric runs (restores 32MB bulk fast paths) |
+| `8ffb564` | `perf(stitch)`: cache A/B env toggles outside per-window hot path (bulk/500k speed recovery) |
 
 ### What is enabled / changed
 
@@ -204,19 +205,28 @@ Final validation (`STAR_cuda_solo_0diff`, 16T, `GPUBIO_CUDA_TIER=full`, same STA
   from header/format). Output config tested `--outSAMtype None --quantMode GeneCounts`;
   per-read alignment signature confirms alignment identity, but a separate full SAM/BAM
   binary diff was not run.
-- **Wall time**: GPU **47.692 s** vs warm vanilla CPU **144.860 s** (**3.04×**);
-  cold first CPU baseline 149.087 s. GPU fast-path hit count is necessarily 0 for
-  this safe TAIR mode (`Tier-2/3 hits=0`), but GPU seed search + pre-resolved SA and
-  CPU fallback still deliver ~3× over vanilla CPU.
-- **Bulk 32MB 2M after refinement**: the initial small-genome gate also caught the
-  synthetic 32MB PE150 chimeric benchmark; restricting safe mode to
-  `readLength[0] <= 100` / non-chimeric restored its fast paths. Final binary:
-  SJ, GeneCounts, sorted Chimeric **0-DIFF** (`runs/final_0diff_32mb`, 3.469 s).
-- **PRJNA182344 500k PE101 bulk**: SJ/GeneCounts/Log 0-DIFF with final binary
-  (`runs/final_0diff_bulk500k`); 500k solo `solo500k_check.sh` PASS
-  (`runs/solo500k/final_0diff_500k_v2`, 10.032 s). Human full-3B code paths are
-  unchanged (safe gates require nGenome < 500 Mb); cap128 full-3B 0-DIFF remains the
-  latest full-3B validation.
+- **Wall time (final `8ffb564` cached-env build)**: GPU **47.829 s** vs warm vanilla
+  CPU **144.860 s** (**3.03×**); cold first CPU baseline 149.087 s. GPU fast-path
+  hit count is necessarily 0 for this safe TAIR mode (`Tier-2/3 hits=0`), but GPU
+  seed search + pre-resolved SA and CPU fallback still deliver ~3× over vanilla CPU.
+- **Bulk 32MB 2M after refinement + cached-env fix (`8ffb564`)**: the initial
+  small-genome gate also caught the synthetic 32MB PE150 chimeric benchmark;
+  restricting safe mode to `readLength[0] <= 100` / non-chimeric restored its fast
+  paths. Final binary: SJ, GeneCounts, sorted Chimeric **0-DIFF**
+  (`runs/final_0diff_32mb`, **2.906 s**; warm CPU 11.922 s = **4.10×**). Caching the
+  A/B env toggles out of the per-window stitch hot path improved 32MB 3.469→2.906 s.
+- **PRJNA182344 500k PE101 bulk**: SJ/GeneCounts/Log **0-DIFF** with final binary
+  (`runs/final_0diff_bulk500k`, **6.075 s**; warm CPU 33.269 s = **5.48×**); 500k
+  solo `solo500k_check.sh` PASS (`runs/solo500k/final_0diff_500k_v3`, **7.777 s**;
+  warm CPU 32.145 s = **4.13×**). Caching env toggles improved 500k 10.032→7.777 s
+  and PRJNA 6.531→6.075 s.
+- **Human full-3B final binary (`8ffb564`)**: `runs/full_solo_gpu_0diff_final` wall
+  **387.819 s** (PhaseTimer mapRun=374.090 s, quants=9.049 s, kernel 130.361 s);
+  all Solo/SJ/Log mapping metrics identical to `runs/full_solo_gpu_cap128`
+  (370.887 s). Run-to-run host variance is ~370–388 s; both are strict 0-DIFF.
+  Speedup vs archived CPU 1366.82 s: **3.52×** (latest) / **3.69×** (cap128);
+  vs fresh CPU 1440.94 s: **3.72×** / **3.89×**. All safe gates require
+  nGenome<500 Mb, so human fast paths are unchanged.
 
 ## 3. Root-cause evidence for the parity fixes (`0f9cdfd`, `8dadb7a`)
 
@@ -311,7 +321,8 @@ TAIR10 artifacts: `/path/to/scratch/tair10_bench/{fastq,ref,idx,logs}`, runs
 `parity/cpu_vanilla_cands_*`, `parity/gpu_cands_*`, and `runs/final_0diff_32mb`,
 `runs/final_0diff_bulk500k`.
 
-Artifacts: `runs/full_solo_gpu_cap128` (latest validated full, 0-DIFF),
+Artifacts: `runs/full_solo_gpu_0diff_final` (final `8ffb564` full, 0-DIFF),
+`runs/full_solo_gpu_cap128` (previous validated full, 0-DIFF),
 `runs/full_solo_gpu_perf2` (P0-3 full, 0-DIFF),
 `runs/full_solo_gpu_final2` (pre-P0-3 baseline, 0-DIFF), `runs/full_cpu_vanilla`
 (fresh vanilla CPU raw 0-DIFF baseline), `runs/full_parity_gpu_fb2` (gated full + dump),
