@@ -37,6 +37,7 @@ python3 backend/cuda_hip/star_bridge/apply_p2_e2e_opts.py star_gpu/source/StarMe
 python3 backend/cuda_hip/star_bridge/apply_stitch_opts.py star_gpu/source
 python3 backend/cuda_hip/star_bridge/apply_x86_avx2_seqfuns.py star_gpu/source/SequenceFuns.cpp
 python3 backend/cuda_hip/star_bridge/apply_solo_perf.py star_gpu/source
+python3 backend/cuda_hip/star_bridge/apply_solo_diag.py star_gpu/source/StarMetalPipeline.cpp
 if [ "$PARITY_DUMP" -eq 1 ]; then
   python3 backend/cuda_hip/scripts/apply_parity_dump.py star_gpu/source
 else
