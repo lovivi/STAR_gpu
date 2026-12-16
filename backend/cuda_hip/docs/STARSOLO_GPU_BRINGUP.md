@@ -18,6 +18,8 @@
 | `0f9cdfd` | `fix(parity)`: unify window bounds; route non-exact SE spliced fast paths to CPU |
 | `8dadb7a` | `fix(parity)`: do not dominance-prune fewer-exon stitch prefixes (P1-4, full 3B 0-DIFF) |
 | `86dfc76` | `perf(solo)`: parallelize Gene input ingestion + per-CB UMI collapse (P0-3; quants 41.3s→8.75s) |
+| `75aabb9` | `diag(solo)`: fallback n_a×fast_pad and outcome-class diagnostics (P0-1) |
+| `0b199b1` | `fix(rescue)`: dedup Phase 2b outside-window diagonals (false fp21) |
 
 ### What is enabled / changed
 
@@ -88,6 +90,10 @@ Full 3B reads `SRR31868843` (16T, `zcat`, `--outSAMtype None`):
   MultiGeneUMI filtering, 1MM_All only); all other configurations use the original code.
 - **Pre-P0-3 baseline** (kept for comparison): `runs/full_solo_gpu_final2`
   (`STAR_cuda_solo_final2`) wall 404.295 s, quants 41.267 s, **3.38×** vs archived CPU.
+- **P0-1 dedup build** (`STAR_cuda_solo_dedup1`, commit `0b199b1`): full 3B
+  `runs/full_solo_gpu_dedup1` wall 375.894 s (mapRun 362.2s, run variance),
+  Tier hits 167,162,834 (+32,651), all outputs still 0-DIFF vs vanilla CPU;
+  500k PASS and bulk outputs unchanged.
 - The GPU-vs-CPU-path per-read dump comparison (run on the gated build before the dominance fix:
   `runs/full_parity_gpu_fb2` vs `runs/parity/full_cpu.bin`, 300,706,166 reads) has **0
   differences** (0 nTr, 0 unmap, 0 sig); the only remaining CPU-path differences were the 3
@@ -100,6 +106,50 @@ Full 3B reads `SRR31868843` (16T, `zcat`, `--outSAMtype None`):
   was slower (still mapping after 8m25s vs zcat completing in 6m44s) and was aborted; external
   `pigz -dc` interacts poorly with the pipeline's chunked input reader. Do not switch without
   re-benchmarking.
+
+## 2b. P0-1 fallback diagnostics and rescue dedup (2026-12-16)
+
+500k `GPUBIO_DIAG_FAST=1` cross-tab (pre-dedup) of the expensive CPU fallback:
+
+- `na>512` (57,951 reads, 4,137 ms `pe_ns` thread-time): fp20 15,314/1,891ms,
+  fp21 10,940/808ms, fp13 18,479/644ms, fp27 2,498/276ms, fp12 2,466/171ms,
+  fp14 4,556/144ms, fp22 3,092/142ms.
+- `65<=na<=512` (36,297, 1,514ms): fp13 16,491/506ms, fp21 5,550/305ms,
+  fp20 4,961/410ms, fp14 4,546/121ms, fp12 2,715/99ms.
+- Source: `star_mmp_rescue_warp_kernel` rejects `fp20` when outside windows
+  `nu>=64` / `nu>16 && n_a>4096` (plus overflow), and `fp21` when a window has
+  `>=6` diagonals; `fp27/28` when `n_a>24576` skips rescue.
+
+Fallback outcome classes after the dedup fix (`[FastDiagCls]`, 0=uniq_contig,
+1=uniq_spliced, 2=uniq_indel, 3=multimap, 5=unmapped):
+
+- `na>512` fp20: c0 11,514/1,371ms, c1 1,448/164ms, c3 2,226/306ms, c5 126/18ms.
+- `na>512` fp21: c0 6,918/441ms, c1 847/73ms, c3 2,287/264ms, c5 75/7ms.
+- `na>512` fp13: c0 14,440/539ms, c1 3,774/140ms, c3 578/32ms.
+- `65<=na<=512` fp20: c0 3,813/311ms, c1 307/25ms, c3 814/70ms;
+  fp21: c0 1,769/60ms, c3 3,173/244ms.
+- So a large share of the expensive high-na fallback is unique contiguous
+  (class c0), especially fp20/fp13/fp14/fp22; fp21 also has a large multimap
+  component. This supports a rescue/window-pruning upgrade, not merely raising
+  thresholds (naive threshold expansion hits the conservative Kadane bound).
+
+Pi (Gemini 4 Neon) discussion (`runs/parity/pi_neon_p01_response.md`)
+identified a real Phase 2b diagonal-dedup bug: Phase 2b only checked new
+diagonals against Phase 2a `base_n`, never against diagonals added by earlier
+Phase 2b seeds, so repeated hits on one diagonal could inflate `c0>=6` and
+trigger a false fp21. Implemented `0b199b1` with sentinel-initialised 5-slot
+shared lists + atomicCAS dedup (checking Phase 2a + earlier Phase 2b entries).
+Measured: 500k hits 278,399→278,457 (+58), 500k fallback `pe_ns` ~6.97→6.61s;
+full 3B hits 167,130,183→167,162,834 (+32,651), all Solo/SJ/Log mapping metrics
+still 0-DIFF vs vanilla CPU. Full wall was 375.9s (`mapRun=362.2s` vs perf2
+`358.3s`, run variance; not a clean speed claim). Pi's larger recommendation
+(exact switching DP for multi-diagonal upper bounds + `nu<=256`/2Mbp bitset,
+and CPU `stitchWindowSeeds` safe upper-bound pre-pruning) is a next-step
+project, not yet implemented.
+
+Pending dataset: Arabidopsis TAIR10 (PRJEB19974 / SRR4420293, 16,473,386 PE100
+reads, index `dx_tair10_sjdb99`) must also be validated/debugged for 0-DIFF and
+performance; its data/index path has not yet been located on this host.
 
 ## 3. Root-cause evidence for the parity fixes (`0f9cdfd`, `8dadb7a`)
 
