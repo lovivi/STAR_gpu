@@ -36,6 +36,7 @@ echo "[1/4] Applying source patches (from *.orig snapshots)"
 python3 backend/cuda_hip/star_bridge/apply_p2_e2e_opts.py star_gpu/source/StarMetalPipeline.cpp
 python3 backend/cuda_hip/star_bridge/apply_stitch_opts.py star_gpu/source
 python3 backend/cuda_hip/star_bridge/apply_x86_avx2_seqfuns.py star_gpu/source/SequenceFuns.cpp
+python3 backend/cuda_hip/star_bridge/apply_solo_perf.py star_gpu/source
 if [ "$PARITY_DUMP" -eq 1 ]; then
   python3 backend/cuda_hip/scripts/apply_parity_dump.py star_gpu/source
 else
@@ -87,7 +88,8 @@ echo "[3/4] Linking STAR (CXX + OpenMP + AVX2)"
 cd "$ROOT/star_gpu/source"
 rm -f STAR StarMetalPipeline.o stitchWindowAligns.o ReadAlign_alignBAM.o htslib/bgzf.o extendAlign.o SequenceFuns.o STAR.o \
       ReadAlign_assignAlignToWindow.o stitchAlignToTranscript.o Parameters.o BAMoutput.o bamSortByCoordinate.o \
-      ReadAlign_quantTranscriptome.o Transcriptome_quantAlign.o Parameters_openReadsFiles.o
+      ReadAlign_quantTranscriptome.o Transcriptome_quantAlign.o Parameters_openReadsFiles.o \
+      SoloFeature_countCBgeneUMI.o SoloReadFeature_inputRecords.o SoloFeature_collapseUMIall.o
 if ! make -j16 \
   CXXFLAGS_SIMD="-mavx2 -mfma -fopenmp" \
   CXXFLAGSextra="-O3 -march=native -fopenmp -I$ROOT/backend/cuda_hip/include -I$ROOT/backend/cuda_hip/star_bridge -std=c++17" \
