@@ -17,6 +17,7 @@
 | `100a9bc` | `test(parity)`: per-read CPU/GPU mapping-signature dump + helpers |
 | `0f9cdfd` | `fix(parity)`: unify window bounds; route non-exact SE spliced fast paths to CPU |
 | `8dadb7a` | `fix(parity)`: do not dominance-prune fewer-exon stitch prefixes (P1-4, full 3B 0-DIFF) |
+| `86dfc76` | `perf(solo)`: parallelize Gene input ingestion + per-CB UMI collapse (P0-3; quants 41.3s→8.75s) |
 
 ### What is enabled / changed
 
@@ -64,23 +65,37 @@ Bulk regressions:
 
 Full 3B reads `SRR31868843` (16T, `zcat`, `--outSAMtype None`):
 
-- Production build `runs/full_solo_gpu_final2` (`STAR_cuda_solo_final2`, no parity dump):
-  wall **404.295 s (6m44s)** → **3.38× vs archived vanilla CPU 1366.82 s**
-  (vs the fresh full vanilla CPU validation run `runs/full_cpu_vanilla` 1440.94 s: **3.56×**);
-  `PhaseTimer`: `mapRun=358.2s`, Solo counting 41.3s; GPU_SM avg 31.97%, VRAM max 32.4 GiB.
+- **Current production build (P0-3, `86dfc76`)**: `runs/full_solo_gpu_perf2`
+  (`STAR_cuda_solo_perf2`, no parity dump):
+  wall **371.972 s (6m12s)** → **3.67× vs archived vanilla CPU 1366.82 s**
+  (vs the fresh vanilla CPU validation run `runs/full_cpu_vanilla` 1440.94 s: **3.87×**);
+  `PhaseTimer`: `mapRun=358.3s`, `quants=8.751s`; GPU_SM avg 35.22%, VRAM max 32.4 GiB.
 - Tier-2/3 hits **167,130,183 / 300,706,166 (55.58%)**, all contiguous (`contig=167,130,183`,
-  `sjdb=0`, `novel=0`) after the spliced-path gates.
-- **Strict 0-DIFF vs vanilla STAR_cpu** after the dominance-prune fix (`8dadb7a`):
+  `sjdb=0`, `novel=0`) after the spliced-path gates (unchanged by P0-3).
+- **Strict 0-DIFF vs vanilla STAR_cpu** (perf2 check after P0-3, and earlier `8dadb7a` check):
   all `Solo.out/Gene` files (Summary, raw/filtered barcodes, features and matrices,
   Features.stats), `Barcodes.stats`, `UMIperCellSorted.txt` and `SJ.out.tab` are byte-identical
-  to `runs/full_cpu_vanilla`; `Log.final.out` mapping metrics are identical (only the runtime
+  to `runs/full_cpu_vanilla`; `Log.final.out` mapping metrics are identical (only runtime
   timestamp / mapping-speed lines differ). The fresh full vanilla-CPU raw run
   (`runs/full_cpu_vanilla`, wall 1440.94 s) is the direct raw-matrix baseline.
+- **P0-3 Solo counting parallelization** (`86dfc76`, reproducible via
+  `backend/cuda_hip/star_bridge/apply_solo_perf.py`): `quants` **41.267 s → 8.751 s**
+  (`inputRecords` temp-file ingest 26s → ~3s via 16-thread parse + exact thread-order CB scatter;
+  per-CB 1MM_All UMI collapse 11s → ~1s). Whole-run wall improves **404.295 → 371.972 s**
+  (32.3 s), and the old single-thread path remains available via `GPUBIO_SOLO_SERIAL=1` /
+  `GPUBIO_SOLO_COLLAPSE_SERIAL=1`. The fast paths are enabled only for the default
+  CB_UMI_Simple Gene-family setup (no readInfo/readStats/readIndex, no multiMap, no
+  MultiGeneUMI filtering, 1MM_All only); all other configurations use the original code.
+- **Pre-P0-3 baseline** (kept for comparison): `runs/full_solo_gpu_final2`
+  (`STAR_cuda_solo_final2`) wall 404.295 s, quants 41.267 s, **3.38×** vs archived CPU.
 - The GPU-vs-CPU-path per-read dump comparison (run on the gated build before the dominance fix:
   `runs/full_parity_gpu_fb2` vs `runs/parity/full_cpu.bin`, 300,706,166 reads) has **0
   differences** (0 nTr, 0 unmap, 0 sig); the only remaining CPU-path differences were the 3
   P1-4 reads fixed in `8dadb7a` (section 3).
-- **500k solo**: `Solo500k` check PASS; bulk regressions (32MB 2M, PRJNA500k) unchanged.
+- **500k solo**: `Solo500k` check PASS with `STAR_cuda_solo_perf2`; bulk regressions (32MB 2M,
+  PRJNA500k) outputs unchanged. 32MB `Chimeric.out.junction` raw order differs from CPU as
+  before (same file sorted-identical and perf2==final2 sorted; `SJ`/`GeneCounts`/`Log.final`
+  unchanged).
 - **I/O note**: keep `--readFilesCommand zcat`. A full-3B trial with `--readFilesCommand "pigz -dc"`
   was slower (still mapping after 8m25s vs zcat completing in 6m44s) and was aborted; external
   `pigz -dc` interacts poorly with the pipeline's chunked input reader. Do not switch without
@@ -120,9 +135,9 @@ require `tr.nExons >= e.bestExons` unconditionally in the dominance prune. Verif
 (0 differing reads, previously 3); full 3B then became 0-DIFF (section 2).
 
 Performance/coverage cost of the spliced-path gating: Tier-2/3 hits fall from 62.2% (safe
-pre-gate) to 55.6%, and full wall is ~404–446 s (run-to-run cache variance). Recovering these
-spliced hits safely requires adding contiguous/shifted-alternative checks to the spliced
-certifiers (see Open follow-ups).
+pre-gate) to 55.6%; after P0-3 (`86dfc76`) full wall is 371.97 s, with remaining wall dominated
+by `mapRun` (358.3 s). Recovering these spliced hits safely requires adding
+contiguous/shifted-alternative checks to the spliced certifiers (see Open follow-ups).
 
 **Historical experimental branch** (`exp/se-primary-certifier`, `2b233ba` + `b23b16f`): wiring the
 existing SE multi-window certifier into primary SE raised hit rate to 67.6% (500k: 338,083) and
@@ -136,7 +151,7 @@ is preserved only as evidence.
 
 ```bash
 # normal build (no instrumentation)
-bash backend/cuda_hip/scripts/build_star_gpu.sh --force-cuda --output STAR_cuda_solo_final2
+bash backend/cuda_hip/scripts/build_star_gpu.sh --force-cuda --output STAR_cuda_solo_perf2
 
 # diagnostic build (per-read CPU/GPU mapping signature dump)
 bash backend/cuda_hip/scripts/build_star_gpu.sh --force-cuda --parity-dump \
@@ -162,18 +177,19 @@ are documented in `include/gpubio_diff_dump.h`, `scripts/apply_parity_dump.py` a
 
 ```bash
 # 500k STARsolo parity regression
-bash backend/cuda_hip/scripts/solo500k_check.sh /path/to/STAR_gpu/STAR_cuda_solo_final2 mytag
+bash backend/cuda_hip/scripts/solo500k_check.sh /path/to/STAR_gpu/STAR_cuda_solo_perf2 mytag
 
 # full 3B
-GPUBIO_CUDA_TIER=full ./STAR_cuda_solo_final2 --runThreadN 16 --genomeDir grch38/idx \
+GPUBIO_CUDA_TIER=full ./STAR_cuda_solo_perf2 --runThreadN 16 --genomeDir grch38/idx \
   --readFilesIn /path/to/scratch/bench_solo_SRR31868843/fq/SRR31868843_2.fastq.gz \
                 /path/to/scratch/bench_solo_SRR31868843/fq/SRR31868843_1.fastq.gz \
   --readFilesCommand zcat --soloType CB_UMI_Simple --soloCBlen 16 --soloUMIlen 12 \
   --soloBarcodeReadLength 0 --soloCBwhitelist /path/to/um_scrna/ref/3M-february-2018.txt \
-  --outSAMtype None --useMetal Yes --outFileNamePrefix runs/full_solo_gpu_final2/
+  --outSAMtype None --useMetal Yes --outFileNamePrefix runs/full_solo_gpu_perf2/
 ```
 
-Artifacts: `runs/full_solo_gpu_final2` (current prod full, 0-DIFF), `runs/full_cpu_vanilla`
+Artifacts: `runs/full_solo_gpu_perf2` (current prod full, P0-3, 0-DIFF),
+`runs/full_solo_gpu_final2` (pre-P0-3 baseline, 0-DIFF), `runs/full_cpu_vanilla`
 (fresh vanilla CPU raw 0-DIFF baseline), `runs/full_parity_gpu_fb2` (gated full + dump),
 `runs/full_parity_cpu` (CPU-path full + dump), `runs/parity/` (dump files, diff lists,
 36-read candidate set, 691-read P1-4 candidate set and SAMs), `runs/solo500k/` (per-iteration
@@ -181,7 +197,15 @@ diagnostics), `runs/sub10m/` (10M differential SAM).
 
 ## 5. Open follow-ups
 
-1. **Recover safe spliced hit rate**: add explicit contiguous/shifted-splice alternative checks
+1. **P0-1/P0-2 follow-ups (NVIDIA, after P0-3)**: attack the remaining `mapRun=358.3 s`
+   (CPU fallback heavy tail; 500k diag: fallback ~221.6k reads, `na>512` 58% of fallback CPU
+   time, `uniq_noindel` dominant). Next diagnostic: cross-tab fallback `n_a` buckets with GPU
+   rejection codes and window/ext-window counts; evaluate safe GPU window-level upper-bound
+   pruning before touching parity-sensitive paths. I/O experiment `pigz -dc` failed; no
+   replacement decompressor (`igzip`/`rapidgzip` not installed on this host), so measure
+   producer-wait/decompress first. P0-3 `quants` is now 8.75s (input 3s + collapse 1s + output
+   ~4.7s); further Solo-side gains are small.
+2. **Recover safe spliced hit rate**: add explicit contiguous/shifted-splice alternative checks
    (or an exact fallback verifier) to the primary and rescue SE spliced certifiers, then
    re-enable; currently gated for parity (~20M full-3B hits / ~6.6 pp are on the table). Any
    re-enable must re-pass the full-3B per-read dump + Summary/SJ/Log 0-DIFF gates.
