@@ -218,6 +218,10 @@ At host load ~5.8, 5M runs with `GPUBIO_CONSUME_CHUNK`: 64 -> wall 12.837 s / cp
 
 With the default `STAR_cuda_solo_0diff` (single-candidate score-bound prune enabled): 32MB 2M PE150 bulk rerun gives SJ, GeneCounts, Log, sorted Chimeric.out.junction and BAM L2 0-DIFF, wall 3.050 s (historical 2.901 s); PRJNA182344 500k clinical PE101 rerun gives SJ, GeneCounts, Log and BAM L2 0-DIFF, wall 6.419 s (historical 6.698 s). Both are PE paths and the prune is gated to STARsolo primary SE, so outputs are unchanged as expected. Full 3B current default: wall 338.49 s, mapping 325 s, 0-DIFF; TAIR10 current: 47.384 s, 0-DIFF; 500k/5M/20M Solo/SJ/Log 0-DIFF.
 
+## PRJNA182344 full clinical regression (win-bound default)
+
+Current default `STAR_cuda_solo_0diff` rerun of all three PRJNA182344 clinical samples: SRR628584 wall 26.409 s, SRR628582 34.747 s, SRR628589 52.089 s. SJ.out.tab, ReadsPerGene.out.tab and non-timing Log.final.out metrics are 0-DIFF against `final_33087e2_prjna`; BAM L2 is 0 canonical diffs for all three (10,505,033 / 14,192,011 / 17,848,203 QNAMEs). These are PE paths, unaffected by the STARsolo-SE-only prune; results confirm no regression.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
