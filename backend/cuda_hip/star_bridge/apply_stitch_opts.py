@@ -2872,6 +2872,59 @@ static inline void gb_stitch_dispatch(uint iA, uint nA, int Score, bool WAincl[]
         sp = sp.replace("if (nWA[iW] >= 2 && !P.var.yes && P.outFilterBySJoutStage != 2) {",
                         "if (nWA[iW] >= 2 && readLength[0] >= 150U && !(P.readNmates == 2 && readNmates == 1) && !P.var.yes && P.outFilterBySJoutStage != 2) {")
         sp = sp.replace("static inline void gb_stitch_dispatch", "// gb_safe_stitch: short reads and PE-merged SE queries use vanilla stitchWindowAligns_safe\nstatic inline void gb_stitch_dispatch", 1)
+    if "GPUBIO_WIN_BOUND" not in sp:
+        bound_anchor = "            const uint winStr   = WC[iW][WC_Str];\n            const uint winRoStr = revertStrand ? (1ULL - winStr) : winStr;"
+        assert sp.count(bound_anchor) == 1, "win-bound anchor not found"
+        bound_code = r'''
+            static const bool gb_win_bound_enabled = []() {
+                const char* e = std::getenv("GPUBIO_WIN_BOUND");
+                return (e != nullptr && e[0] != '\0' && e[0] != '0');
+            }();
+            static const bool gb_win_bound_debug = (std::getenv("GPUBIO_WIN_BOUND_DEBUG") != nullptr);
+            static std::atomic<uint64_t> gb_win_bound_skips{0};
+            if (gb_win_bound_enabled && nWA[iW] == 1 && P.readNmates == 1 && readNmates == 1 &&
+                P.pSolo.type != 0 &&
+                readLength[0] >= 150U && !P.var.yes && P.outFilterBySJoutStage != 2 &&
+                P.pCh.segmentMin == 0 && P.scoreGenomicLengthLog2scale <= 0 &&
+                winMinKeepScore > 0 && scoreMatch > 0 &&
+                WA[iW][0][WA_sjA] == (uint)-1 &&
+                !P.alignEndsType.ext[0][0] && !P.alignEndsType.ext[0][1] &&
+                !P.alignEndsType.ext[1][0] && !P.alignEndsType.ext[1][1]) {
+                const uint r0 = WA[iW][0][WA_rStart];
+                const uint g0 = WA[iW][0][WA_gStart];
+                const uint len = WA[iW][0][WA_Length];
+                if (r0 + len <= Lread && g0 >= r0 &&
+                    (uint64_t)(g0 - r0) + (uint64_t)Lread <= (uint64_t)mapGen.nGenome) {
+                    const char* seqB = R[winRoStr == 0 ? 0 : 2];
+                    const char* genB = mapGen.G;
+                    const uint64_t d0 = (uint64_t)(g0 - r0);
+                    auto sideBound = [&](uint count, bool left) -> int {
+                        int cur = 0, best = 0;
+                        uint take = (count < 32U) ? count : 32U;
+                        for (uint k = 0; k < take; ++k) {
+                            uint q = left ? (r0 - 1U - k) : (r0 + len + k);
+                            unsigned x = static_cast<unsigned char>(seqB[q]);
+                            unsigned y = static_cast<unsigned char>(genB[d0 + q]);
+                            if (x < 4U && y < 4U) {
+                                cur += (x == y) ? 1 : -1;
+                                if (cur > best) best = cur;
+                            }
+                        }
+                        return std::max(best, cur + static_cast<int>(count - take));
+                    };
+                    const int bound = (static_cast<int>(len) + sideBound(r0, true) + sideBound(Lread - r0 - len, false)) * scoreMatch;
+                    if (bound < (int)winMinKeepScore) {
+                        if (gb_win_bound_debug) {
+                            uint64_t c = gb_win_bound_skips.fetch_add(1, std::memory_order_relaxed) + 1;
+                            if ((c % 100000ULL) == 0ULL) std::fprintf(stderr, "[WinBound] skips=%llu\n", (unsigned long long)c);
+                        }
+                        if (st_diag) g_st_ns[7].fetch_add(1, std::memory_order_relaxed);
+                        continue;
+                    }
+                }
+            }
+'''
+        sp = sp.replace(bound_anchor, bound_anchor + bound_code, 1)
     if os.getenv("GPUBIO_BUILD_STITCH_PHASES") == "1":
         timer = '''#include <atomic>
 #include <chrono>
