@@ -2857,7 +2857,7 @@ static inline void gb_stitch_dispatch(uint iA, uint nA, int Score, bool WAincl[]
 """
         sp = sp.replace('#include "stitchWindowAligns.h"', '#include "stitchWindowAligns.h"\n' + helper, 1)
         call = "stitchWindowAligns(0, nWA[iW], 0, WAincl, 0, 0, trA, Lread, WA[iW], R[trA.roStr==0 ? 0:2], mapGen, P, trAll[iW1], nWinTr+iW1, this)"
-        disp = "gb_stitch_dispatch(0, nWA[iW], 0, WAincl, 0, 0, trA, Lread, WA[iW], R[trA.roStr==0 ? 0:2], mapGen, P, trAll[iW1], nWinTr+iW1, this, ((readLength[0] < 150U && (P.pCh.segmentMin > 0 || P.peOverlap.yes)) || (P.readNmates == 2 && readNmates == 1)) ? 0U : 150U)"
+        disp = "gb_stitch_dispatch(0, nWA[iW], 0, WAincl, 0, 0, trA, Lread, WA[iW], R[trA.roStr==0 ? 0:2], mapGen, P, trAll[iW1], nWinTr+iW1, this, ((P.readNmates == 2 && readNmates == 1)) ? 0U : 150U)"
         assert call in sp, "stitch call not found for dispatch"
         sp = sp.replace(call, disp)
         # short-read nWA==1 fast path kept as-is (validated by candidate subset)
