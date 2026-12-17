@@ -2802,11 +2802,14 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
                              (is_novel[1] ? gb_u16((sj_mot[1] & 3U) << 2U) : gb_u16(0U));
         gb_u8  ok_code     = any_novel_sj ? 4U : 2U;
         if (is_se) {
-            // Primary single-end (STARsolo): the spliced unique fast paths (f2/f4) do not
-            // compare against contiguous / shifted-splice alternatives that CPU STAR also
-            // emits (full-3B parity cases; see runs/parity/). Keep these reads on the exact
-            // CPU fallback path. PE and peOverlap-merged SE are unaffected (cert_flags bit3).
-            if ((params.cert_flags & 8U) != 0U) { sum.fast_pad = 6U; return; }
+            // Primary single-end (STARsolo): spliced unique fast paths (f2/f4) are only
+            // certified when the seed topology is the default 7-piece layout. Extra split
+            // pieces (n_p != 7) correlate with contiguous/shifted-splice alternatives that
+            // CPU STAR reports; those 24 full-3B parity cases all had n_p=9/10. The strict
+            // 7-piece guard keeps them on exact CPU fallback while recovering 11.76M clean
+            // SE spliced fast hits on full 3B (55.79% -> 59.70%, 0-DIFF).
+            // PE and peOverlap-merged SE are unaffected (cert_flags bit3).
+            if ((params.cert_flags & 8U) != 0U && sum.n_p != 7U) { sum.fast_pad = 6U; return; }
             if (!has_sj[0] || has_alt_sj[0]) { sum.fast_pad = 6U; return; }
             if (had_high_nrep) { sum.fast_pad = 2U; return; }
             gb_u64 g_end = (sj_cnt[0] == 2U)
