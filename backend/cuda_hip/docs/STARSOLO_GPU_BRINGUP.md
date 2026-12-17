@@ -513,3 +513,16 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
   7-piece 拓扑仍精确回退）；但当前 host fast primitive 对这些低 `n_a` 剪接 read 的成本
   接近 CPU fallback，因此尚未转化成 wall 下降。下一步应针对该快路径的 host 处理开销
   或只对 CPU fallback 重尾 read 开放以转成 wall 收益。
+
+#### 7.7.1 追加 A/B 与最终回归
+- 500k solo A/B（同机 3 次交替，16T）：
+  - base（`e606582` / 无 SE spliced 快路径）：wall 8.613 / 8.029 / 7.207s（median 8.029s），
+    mapRun median 3645.9ms。
+  - `97a669f`（n_p==7 SE spliced 快路径）：wall 7.413 / 7.082 / 8.485s（median 7.413s），
+    mapRun median 3138.6ms。
+  - 高噪声下 median 约快 0.6s，方向为正但需更长 A/B；full 3B 单次 377.842s vs 375.743s
+    仍在波动范围内，因此当前严格结论是“覆盖率提高 + 未观察到 wall 回退”，wall 收益待确认。
+- `97a669f` 最终二进制回归：32MB 2M wall 3.020s，SJ/Gene/Chim/Log PASS；TAIR10 wall 47.353s，
+  SJ/Gene/Log PASS；PRJNA/500k/3B 的路径未受该 SE-only 改动影响（500k + full 3B 已重跑）。
+- 下一步转向把新增 11.76M SE spliced hits 转换为 wall 收益：按 `n_a`/CPU fallback 成本分层，
+  仅对重尾 read 开放快路径，或优化 fast_ok=2/4 host 处理成本。
