@@ -162,6 +162,10 @@ A benchmark-mode run over all 62,153 fallback reads with pre_sa available (fbdum
 
 Branch `exp/se-primary-current`, commit `9a0c8cc`, reconnects the existing SE multi-window certifier to primary SE on the current code and routes spliced winners back to CPU. 500k Solo/SJ/Log passed and fast hits rose 298888 -> 326071 (65.2%). 5M fast hits rose 2996154 -> 3266877 (65.34%), but parity dump found 23 diffs: 15 multi->unique and 8 unique->unique. Examples include chr9 false unique due to approximate window admission, spliced/indel alignments replaced by contiguous ones, and false unique loci. This is not fixable by a single admission gate; exact multi-window/indel/spliced scoring is required. The branch is preserved as evidence and not merged; production remains at the safe 4x path.
 
+## Conservative primary-SE multi-window gate (not merged)
+
+Branch `exp/se-primary-current` commit `eeaf88e` adds a conservative gate on top of the re-enabled primary-SE certifier: only fallback reads with n_a <= 64 enter the SE multi-window certifier, and the certifier rejects reads whose windows contain SJ or multiple diagonals. Results: 500k fast hits 312524 (0-DIFF), 5M 3132444 (0-DIFF), 20M 12566402 (0-DIFF), full 3B 187381224 (62.31%, Solo/SJ/Log 0-DIFF) versus baseline 179513944 (59.70%). The gate is correctness-safe on these tests but not merged: under heavy host load (load average ~13 with other python/kallisto jobs) the full 3B run took 527.2 s vs the earlier 347.731 s baseline, with GPU kernel time 172.9 s vs 124.2 s and CPU consume 494.9 s vs 329.2 s; 5M ABBA under the same load showed no clear gain. The extra fast hits are mostly simple reads and the SE certifier adds GPU work; a speedup is not demonstrated. Main production stays on the safe 4x path.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
