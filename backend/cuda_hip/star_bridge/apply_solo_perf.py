@@ -775,6 +775,24 @@ public:
     p.write_text(src, encoding="utf-8")
     print(f"[solo_perf] patched {p} ({len(src)} bytes)")
 
+
+def patch_classify_t3p_gate(root: Path) -> None:
+    p = root / "Transcriptome_classifyAlign.cpp"
+    src = load_snapshot(p)
+    old = """                uint64 distTTS = (uint64) ( trStr[tr1]==1 ? distTrEnds[1] : distTrEnds[0] );
+                readAnnot.transcriptConcordant.push_back({tr1,(uint32) distTTS});
+"""
+    new = """                if (P.pSolo.featureYes[SoloFeatureTypes::Transcript3p]) {
+                    uint64 distTTS = (uint64) ( trStr[tr1]==1 ? distTrEnds[1] : distTrEnds[0] );
+                    readAnnot.transcriptConcordant.push_back({tr1,(uint32) distTTS});
+                }
+"""
+    if "featureYes[SoloFeatureTypes::Transcript3p]) {" not in src:
+        assert old in src, "classifyAlign transcriptConcordant anchor not found"
+        src = src.replace(old, new, 1)
+    p.write_text(src, encoding="utf-8")
+    print(f"[solo_perf] patched {p} ({len(src)} bytes)")
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("source_dir", nargs="?", default="star_gpu/source")
@@ -803,6 +821,7 @@ def main() -> None:
         patch_output_readcb(root)
         patch_writesam_fast(root)
         patch_annot_smallsets(root)
+        patch_classify_t3p_gate(root)
 
 
 if __name__ == "__main__":
