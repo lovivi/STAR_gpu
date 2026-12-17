@@ -497,3 +497,19 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
   SJ、Solo.out、Log metrics 与 0-DIFF 基线完全一致；Tier hits 不变（167,753,737）。
 - 该增量收益约 0.8%（可能含运行波动），但无回归；进一步 3B 加速需要更强的 CPU 精确
   窗口排序/剪枝或修复 overlap/merged fast certifier，当前未再冒险引入。
+
+### 7.7 SE 剪接 primary fast path 的严格 seed-topology 守卫（`97a669f`）
+- 观察：旧 pre-gate 分支的 24 条 full-3B primary SE spliced 误认证 read，全部是
+  **非默认 seed 拓扑**（`sum.n_p = 9/10`），而不是默认 7-piece 布局。把 SE spliced
+  primary 路径（`fast_ok=2/4`）守卫为 `sum.n_p == 7`，其余回退精确 CPU；rescue SE
+  spliced 路径继续全门禁。
+- 验证：
+  - 36 条 parity 候选 read：0 fast hits，CPU fallback，严格一致。
+  - 500k solo：PASS（final 重建 8.083s；hits 298,888）。
+  - Full 3B：Solo.out、SJ.out.tab、Log metrics 与 0-DIFF 基线完全一致；Tier-2/3 hits
+    **167,753,737 → 179,513,942**（55.79% → **59.70%**，恢复 **+11,760,205** 条
+    SE 剪接 fast hits）；wall **377.842s**（对比 375.743s 在运行波动内，未显著降 wall）。
+- 结论：这是严格 L2 下可写入创新点的 **SE 剪接认证覆盖率突破**（不是概率性放行；非
+  7-piece 拓扑仍精确回退）；但当前 host fast primitive 对这些低 `n_a` 剪接 read 的成本
+  接近 CPU fallback，因此尚未转化成 wall 下降。下一步应针对该快路径的 host 处理开销
+  或只对 CPU fallback 重尾 read 开放以转成 wall 收益。
