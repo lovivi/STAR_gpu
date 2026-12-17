@@ -564,6 +564,106 @@ def patch_barcode_fast(root: Path) -> None:
     p.write_text(src, encoding="utf-8")
     print(f"[solo_perf] patched {p} ({len(src)} bytes)")
 
+
+OUTPUT_HELPERS = r"""
+static inline char* gb_out_u64(char* p, uint64_t v) {
+    char tmp[24]; int n = 0;
+    do { tmp[n++] = char('0' + (v % 10ULL)); v /= 10ULL; } while (v);
+    while (n > 0) *p++ = tmp[--n];
+    return p;
+}
+static inline char* gb_out_i32(char* p, int32_t v) {
+    if (v < 0) { *p++ = '-'; return gb_out_u64(p, uint64_t(-(int64_t)v)); }
+    return gb_out_u64(p, uint64_t(v));
+}
+static inline char* gb_out_str(char* p, const string& s) {
+    if (!s.empty()) std::memcpy(p, s.data(), s.size());
+    return p + s.size();
+}
+"""
+
+OUTPUT_OLD_GENE = """        case SoloFeatureTypes::Gene :
+        case SoloFeatureTypes::GeneFull :
+        case SoloFeatureTypes::GeneFull_Ex50pAS :
+        case SoloFeatureTypes::GeneFull_ExonOverIntron :
+            if (reFe.geneMult.size()==0) {
+                //just gene id
+                *streamOut << soloBar.umiB <<' ';//UMI
+                if ( iRead != (uint64)-1 )
+                    *streamOut << iRead <<' '<< readFlag.flag <<' ';//iRead
+                *streamOut << reFe.gene <<' '<< soloBar.cbMatch <<' '<< soloBar.cbMatchString <<'\\n';;
+            } else {
+                for (auto &g : reFe.geneMult) {
+                    *streamOut << soloBar.umiB <<' ';//UMI
+                    *streamOut << iRead <<' '<< readFlag.flag <<' ';//iRead is always output for multiGene
+                    *streamOut << g <<' '<< soloBar.cbMatch <<' '<< soloBar.cbMatchString <<'\\n';;
+                };
+                nout = reFe.geneMult.size();
+            };
+            break;
+"""
+
+OUTPUT_NEW_GENE = r"""        case SoloFeatureTypes::Gene :
+        case SoloFeatureTypes::GeneFull :
+        case SoloFeatureTypes::GeneFull_Ex50pAS :
+        case SoloFeatureTypes::GeneFull_ExonOverIntron :
+            if (soloBar.cbMatchString.size() <= 1500) {
+                char lb[2048];
+                if (reFe.geneMult.size()==0) {
+                    char* p = lb;
+                    p = gb_out_u64(p, soloBar.umiB); *p++ = ' ';
+                    if (iRead != (uint64)-1) {
+                        p = gb_out_u64(p, iRead); *p++ = ' ';
+                        p = gb_out_u64(p, uint64_t(readFlag.flag)); *p++ = ' ';
+                    }
+                    p = gb_out_u64(p, uint64_t(reFe.gene)); *p++ = ' ';
+                    p = gb_out_i32(p, soloBar.cbMatch); *p++ = ' ';
+                    p = gb_out_str(p, soloBar.cbMatchString); *p++ = '\n';
+                    streamOut->write(lb, p - lb);
+                } else {
+                    for (auto &g : reFe.geneMult) {
+                        char* p = lb;
+                        p = gb_out_u64(p, soloBar.umiB); *p++ = ' ';
+                        p = gb_out_u64(p, iRead); *p++ = ' ';
+                        p = gb_out_u64(p, uint64_t(readFlag.flag)); *p++ = ' ';
+                        p = gb_out_u64(p, uint64_t(g)); *p++ = ' ';
+                        p = gb_out_i32(p, soloBar.cbMatch); *p++ = ' ';
+                        p = gb_out_str(p, soloBar.cbMatchString); *p++ = '\n';
+                        streamOut->write(lb, p - lb);
+                    };
+                    nout = reFe.geneMult.size();
+                };
+            } else {
+                if (reFe.geneMult.size()==0) {
+                    *streamOut << soloBar.umiB <<' ';
+                    if ( iRead != (uint64)-1 )
+                        *streamOut << iRead <<' '<< readFlag.flag <<' ';
+                    *streamOut << reFe.gene <<' '<< soloBar.cbMatch <<' '<< soloBar.cbMatchString <<'\n';
+                } else {
+                    for (auto &g : reFe.geneMult) {
+                        *streamOut << soloBar.umiB <<' ';
+                        *streamOut << iRead <<' '<< readFlag.flag <<' ';
+                        *streamOut << g <<' '<< soloBar.cbMatch <<' '<< soloBar.cbMatchString <<'\n';
+                    };
+                    nout = reFe.geneMult.size();
+                };
+            };
+            break;
+"""
+
+def patch_output_readcb(root: Path) -> None:
+    p = root / "SoloReadFeature_record.cpp"
+    src = load_snapshot(p)
+    if "gb_out_u64" not in src:
+        marker = "#include \"SoloReadBarcode.h\"\n"
+        assert marker in src, "record include marker"
+        src = src.replace(marker, marker + "#include <cstdint>\n#include <cstring>\n" + OUTPUT_HELPERS, 1)
+    if "char lb[2048]" not in src:
+        assert OUTPUT_OLD_GENE in src, "outputReadCB gene block not found"
+        src = src.replace(OUTPUT_OLD_GENE, OUTPUT_NEW_GENE, 1)
+    p.write_text(src, encoding="utf-8")
+    print(f"[solo_perf] patched {p} ({len(src)} bytes)")
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("source_dir", nargs="?", default="star_gpu/source")
@@ -589,6 +689,7 @@ def main() -> None:
         print(f"[solo_perf] patched {p} ({len(src)} bytes)")
     if not args.dry_run:
         patch_barcode_fast(root)
+        patch_output_readcb(root)
 
 
 if __name__ == "__main__":
