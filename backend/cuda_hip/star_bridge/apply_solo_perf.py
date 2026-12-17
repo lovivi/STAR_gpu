@@ -694,6 +694,87 @@ def patch_writesam_fast(root: Path) -> None:
     p.write_text(src, encoding="utf-8")
     print(f"[solo_perf] patched {p} ({len(src)} bytes)")
 
+
+def patch_annot_smallsets(root: Path) -> None:
+    p = root / "ReadAnnotations.h"
+    src = load_snapshot(p)
+    if "SmallGeneSet" in src:
+        return
+    # replace the set-based annotation containers with a capacity-retaining sorted small vector
+    old_hdr = "#include \"SoloFeatureTypes.h\"\n"
+    assert old_hdr in src
+    small = r"""#include "SoloFeatureTypes.h"
+#include <algorithm>
+
+// Capacity-retaining sorted small set for per-read gene annotations.
+// Avoids the std::set node allocation/free on every read in the solo hot path.
+class SmallGeneSet {
+    std::vector<uint32_t> v;
+public:
+    SmallGeneSet() = default;
+    SmallGeneSet(std::initializer_list<uint32_t> l) : v(l) {}
+    SmallGeneSet& operator=(std::initializer_list<uint32_t> l) {
+        v.clear();
+        for (auto x : l) insert(x);
+        return *this;
+    }
+    void insert(uint32_t x) {
+        auto it = std::lower_bound(v.begin(), v.end(), x);
+        if (it == v.end() || *it != x) v.insert(it, x);
+    }
+    size_t size() const { return v.size(); }
+    bool empty() const { return v.empty(); }
+    void clear() { v.clear(); }
+    uint32_t* begin() { return v.data(); }
+    uint32_t* end() { return v.data() + v.size(); }
+    const uint32_t* begin() const { return v.data(); }
+    const uint32_t* end() const { return v.data() + v.size(); }
+};
+"""
+    src = src.replace(old_hdr, small, 1)
+    old_cls = """class ReadAnnotFeature {//annotations for one feature
+public:
+    set<uint32> fSet;  //set of genes for this read
+    vector<set<uint32>> fAlign; //gene for each alignment of this read
+    uint32 ovType;
+    enum overlapTypes {none, exonic, exonicAS, exonic50p, exonic50pAS, intronic, intronicAS, intergenic, N};
+
+    void reset() {
+        fSet={}; fAlign={}; ovType = 0;
+    };
+};"""
+    new_cls = """class ReadAnnotFeature {//annotations for one feature
+public:
+    SmallGeneSet fSet;  //sorted unique genes for this read
+    vector<SmallGeneSet> fAlign; //gene for each alignment of this read
+    uint32 ovType;
+    enum overlapTypes {none, exonic, exonicAS, exonic50p, exonic50pAS, intronic, intronicAS, intergenic, N};
+
+    void reset() {
+        fSet.clear();
+        for (auto &s : fAlign) s.clear();  // retain fAlign and inner capacities across reads
+        ovType = 0;
+    };
+};"""
+    assert old_cls in src, "ReadAnnotFeature block not found"
+    src = src.replace(old_cls, new_cls, 1)
+    old_reset = """            void reset () {
+                transcriptConcordant = {};
+                trVelocytoType = {};
+                for (auto &raf : annotFeatures)
+                    raf.reset();
+            };"""
+    new_reset = """            void reset () {
+                transcriptConcordant.clear();
+                trVelocytoType.clear();
+                for (auto &raf : annotFeatures)
+                    raf.reset();
+            };"""
+    assert old_reset in src, "ReadAnnotations reset block not found"
+    src = src.replace(old_reset, new_reset, 1)
+    p.write_text(src, encoding="utf-8")
+    print(f"[solo_perf] patched {p} ({len(src)} bytes)")
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("source_dir", nargs="?", default="star_gpu/source")
@@ -721,6 +802,7 @@ def main() -> None:
         patch_barcode_fast(root)
         patch_output_readcb(root)
         patch_writesam_fast(root)
+        patch_annot_smallsets(root)
 
 
 if __name__ == "__main__":
