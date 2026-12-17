@@ -39,6 +39,24 @@ Under hip_iter_2346/m5/io3 only gpu-prefixed directories are GPU tests (the init
 
 sa16m.patch increased per-slot SA capacity from 2M to 16M words (+448 MiB each GPU and pinned host across four slots). 500k passed; 5M mapRun fell from 8.770 to 8.375 s but the 20M ABBA did not reproduce it. m20/cpu: vanilla mapping ~102 s, wall 153.775 s. m20/a1,a2 vs b1,b2: mean mapRun 24.303 vs 24.517 s, loopTotal 21.640 vs 21.249 s, wall 30.141 vs 30.122 s. All four GPU runs: 20M queries, 12015436 hits, Solo/SJ/statistics pass. Reverted; no credible wall gain. The 20M target for 10x is ~10.2 s, below even the current ~12 s producer load time. Both consumer and producer need improvement.
 
+## Historical primary-SE failure: window membership before scoring
+
+Reproduce from the repository root (new output directory required):
+
+```bash
+case_dir=/path/to/scratch/realdata_validation/hip_iter_2346/case4140611
+python3 backend/cuda_hip/scripts/check_star_window_boundary.py "$case_dir/2.fq" "$case_dir/regression2"
+```
+
+This single RNA read is a diagnostic, not a Solo throughput test. In the instrumented vanilla copy, the same-strand anchor (39 bases, 25 hits) starts 531017 bases upstream of chr9:22999581. The three hits at offsets 74, 94 and 111 have multiplicities 138, 162 and 216. All are non-anchors eight 64 KiB bins from the anchor. In flank4/stderr they lack a window; flank10/stderr puts all three in window 22. Both runs have 25 windows. Unmodified STAR_cpu independently confirmed the transition:
+
+| winFlankNbins | Expected alignments |
+|---|---|
+| default (4), 7 | chr1:236978336 130M20S and chr21:17911133 136M14S, both AS 124 |
+| 8 | chr9:22999581 150M AS 142 NM 3, unique |
+
+The latter matches the historical GPU discordance. In b23b16f, star_mmp_kernels.cuh:4537–4548 permits joining an existing window within 655360 bases, although non-anchors cannot create a new one. This explains a plausible admission path, not a replay of that binary or proof for all discordances. Do not globally shrink the radius: anchor merging and non-anchor admission are different operations. Compare exact post-flank ownership before scoring. In regression1 the current production binary logged one GPU query but zero direct hits for each case; these passes verify fallback parity only.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
