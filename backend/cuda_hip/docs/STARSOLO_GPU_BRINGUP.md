@@ -489,3 +489,11 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
     PE-overlap/merged fast certifier 或其它 fast_ok 类型；属中高风险、数天工作量。
   - Full 3B 剩余可信空间约 **40–75s**（Route A CPU 精确窗口剪枝 25–50s；Route B 因
     anchor-only 已实现收益下调至 20–45s 且风险高，不建议）。
+
+### 7.6 SE 精确窗口剪枝（`e606582`）
+- 对 SE `chimSegmentMin=0` 数据复用已有多对角线包络上界，在窗口层跳过
+  `ubSum < bestScore - outFilterMultimapScoreRange` 的窗口；PE 路径不变。
+- 500k solo parity PASS，wall **7.503s**；full 3B wall **375.743s**（此前 378.610s），
+  SJ、Solo.out、Log metrics 与 0-DIFF 基线完全一致；Tier hits 不变（167,753,737）。
+- 该增量收益约 0.8%（可能含运行波动），但无回归；进一步 3B 加速需要更强的 CPU 精确
+  窗口排序/剪枝或修复 overlap/merged fast certifier，当前未再冒险引入。
