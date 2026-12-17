@@ -3263,6 +3263,26 @@ def patch_star_metal_mra_hint(src_dir: Path):
                                     gpu_lb = static_cast<int>(p_sum->fast_t_span);
                                 }
                             }
+                            if (const char* dumpEnv = std::getenv("GPUBIO_DUMP_FALLBACK")) {
+                                static const long dumpLimit = std::atol(dumpEnv);
+                                static std::atomic<long> dumpCount{0};
+                                if (dumpLimit > 0 && p_pre != nullptr && p_sum->fast_ok == 0U && P.readNmates == 1) {
+                                    long dumpIdx = dumpCount.fetch_add(1, std::memory_order_relaxed);
+                                    if (dumpIdx < dumpLimit) {
+                                        static std::mutex dumpMutex;
+                                        static FILE* dumpFp = fopen((P.outFileNamePrefix + "fallback_dump.bin").c_str(), "wbx");
+                                        if (!dumpFp) std::abort();
+                                        std::lock_guard<std::mutex> dumpGuard(dumpMutex);
+                                        uint64_t h[5] = {(uint64_t)RA->iReadAll, (uint64_t)RA->Lread,
+                                                         (uint64_t)p_sum->n_p, (uint64_t)p_sum->n_a, 0};
+                                        if (fwrite(h, sizeof(h), 1, dumpFp) != 1) std::abort();
+                                        uint64_t nlen = std::strlen(rm.name);
+                                        if (fwrite(&nlen, sizeof(nlen), 1, dumpFp) != 1 || fwrite(rm.name, 1, nlen, dumpFp) != nlen) std::abort();
+                                        if (p_sum->n_p && fwrite(p_pcs, sizeof(gpubio::ops::SeedPiece), p_sum->n_p, dumpFp) != p_sum->n_p) std::abort();
+                                        if (p_sum->n_a && fwrite(p_pre, sizeof(uint64_t), p_sum->n_a, dumpFp) != p_sum->n_a) std::abort();
+                                    }
+                                }
+                            }
                             gpubio_set_gpu_score_lb(gpu_lb);
                             gpubio_set_preresolved_sa(p_pre);
                             inject_and_stitch(RA, p_pcs, p_sum, gpu_ok);

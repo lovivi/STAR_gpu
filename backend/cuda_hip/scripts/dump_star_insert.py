@@ -31,8 +31,11 @@ s = s[:start] + r'''    using Entry = std::array<uint64_t,7>;
         std::lock_guard<std::mutex> guard(lock);
         if(!fp) { perror("insert.bin"); std::abort(); }
         static FILE* reads=fopen((P.outFileNamePrefix+"reads.bin").c_str(),"wbx");
+        static FILE* names=fopen((P.outFileNamePrefix+"insert_names.bin").c_str(),"wbx");
         const uint64_t bounds[]={events.size(),nW};
-        if(!reads || fwrite(bounds,sizeof(bounds),1,reads)!=1) std::abort();
+        if(!reads || !names || fwrite(bounds,sizeof(bounds),1,reads)!=1) std::abort();
+        uint64_t nlen=std::strlen(readName);
+        if(fwrite(&nlen,sizeof(nlen),1,names)!=1 || fwrite(readName,1,nlen,names)!=nlen) std::abort();
         if(rawMode){
             static FILE* raw=fopen((P.outFileNamePrefix+"raw.bin").c_str(),"wbx");
             static bool header=false;
@@ -65,7 +68,7 @@ s = s[:start] + r'''    using Entry = std::array<uint64_t,7>;
         }
     }
 ''' + s[end:]
-f.write_text('#include <array>\n#include <mutex>\n#include <cstdint>\n#include <vector>\nextern thread_local bool insertReset;\n'+s.replace('WALrec[w],WlastAnchor[w]};','WALrec[w],WlastAnchor[w],reset[w]};'))
+f.write_text('#include <array>\n#include <mutex>\n#include <cstdint>\n#include <vector>\n#include <cstring>\nextern thread_local bool insertReset;\n'+s.replace('WALrec[w],WlastAnchor[w]};','WALrec[w],WlastAnchor[w],reset[w]};'))
 g = dst / 'ReadAlign_assignAlignToWindow.cpp'
 t = g.read_text()
 marker = 'mapMarker=MARKER_TOO_MANY_ANCHORS_PER_WINDOW;'
