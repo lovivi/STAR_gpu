@@ -551,3 +551,22 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
   主机波动）。
 - Parabricks：沿用已跑的 3B/PRJNA 旧日志（3B PB 2459.816s；PRJNA 旧 PB 配置/v50 索引与临床
   配置不同，不作为同配置对照）；未重跑。NVIDIA 优先；AMD 仍后置未验证。
+
+### 7.8 Host fast-path 去物化与白名单哈希（`e26b107`）
+- 聚焦 CPU consumer 每 read host 开销（Pi Neon C1/C4）：
+  - `SoloReadBarcode::getCBandUMI` 新增 CB_UMI_Simple / CBtype=1 / FASTQ / 无 BAM 无嵌合
+    原始指针快路径：不再构造 `bSeq/bQual/cbSeq/cbQual/umiSeq/umiQual` 临时 `std::string`；
+    - 精确 CB 白名单从 737k 排序数组二分改为懒构建开放寻址哈希（2^21 slot，~24MB），
+      精确命中返回原索引（96%+ reads 走 exact）；
+    - CB+UMI Q30 用 AVX2 计数并累加到两个代表 bin（stats 输出只消费总和与 Q30 和，完全等价）；
+    - N/1MM、BAM、嵌合、其它 Solo 类型/SAM 全部 fallback 原实现。
+  - `StarMetalPipeline` RNA read `qualHist` 改为 AVX2 Q30-only 计数，避免 150 次
+    每 read 的索引直方图 RMW。
+- 验证：
+  - 500k solo：Summary.csv、Features.stats、Barcodes.stats、raw/filtered matrices、
+    UMIperCellSorted、SJ、Log metrics **全部 byte-identical PASS**（final 重建 PASS）。
+  - Full 3B：Solo.out、SJ、Log metrics 与 0-DIFF 基线完全一致；wall **360.818s**
+    （mapRun **347.192s**，quants 8.915s；此前 364.558s / 351.321s），新最好；
+    hits 不变 179,513,944（59.70%）。
+- 其余数据集无 Solo，代码路径不受影响（PRJNA/TAIR/32MB）；后续 host fast-path 方向仍在
+  compact D2H/bitmask、跳过 reset/直接输出等（C1 剩余部分）。
