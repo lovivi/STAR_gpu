@@ -184,7 +184,7 @@ The validated single-candidate score bound is now an enabled-by-default CPU-side
 
 Correctness: 500k/5M/20M and full 3B Solo/SJ/Log 0-DIFF; 100k and 500k STARsolo SE BAM L2 pass (canonical_diff_qnames=0); 500k debug counter reports >1.4M skipped windows. Single-process A/B (`GPUBIO_WIN_BOUND_AB`, prune on even or odd read indices) shows prune-on groups consistently faster; scan=0 is a no-difference control. Scan 64 is the best net setting: 500k/5M per-call gains about 3.8-5.2% (scan 8/16/24/32/64 = 1.0/2.1/4.1/3.3/5.2% on 500k mode 2).
 
-A fair full 3B A/B at load ~7: off wall 347.02 s / mapping 334 s / cpuConsume 329.84 s; on wall 336.60 s / mapping 323 s / cpuConsume 319.86 s, both 0-DIFF (about 2.5-3.4% faster). The default production binary full 3B run gave wall 338.49 s, mapping 325 s, cpuConsume 321.62 s, 0-DIFF; fast hits remain 179,513,944. Mapping is about 4.1x versus vanilla CPU, still far from the 10x target.
+A fair full 3B A/B at load ~7: off wall 347.02 s / mapping 334 s / cpuConsume 329.84 s; on wall 336.60 s / mapping 323 s / cpuConsume 319.86 s, both 0-DIFF (about 2.5-3.4% faster). A second low-load A/B at load ~2 gave off wall 350.64 s / mapping 337 s / cpuConsume 331.82 s and on wall 340.08 s / mapping 326 s / cpuConsume 322.49 s, both 0-DIFF (about 3.0% wall, 2.8% cpuConsume). The default production binary full 3B run gave wall 338.49 s, mapping 325 s, cpuConsume 321.62 s, 0-DIFF; fast hits remain 179,513,944. Mapping is about 4.1x versus vanilla CPU, still far from the 10x target.
 
 ## Remaining multi-candidate window structure
 
