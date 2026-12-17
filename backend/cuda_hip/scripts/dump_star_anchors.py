@@ -1,9 +1,14 @@
 """Instrument a fresh vanilla STAR source copy for anchor replay (diagnostics only)."""
 from pathlib import Path
 import shutil
-import sys
+import argparse
 
-src, dst = map(Path, sys.argv[1:])
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('src', type=Path)
+parser.add_argument('dst', type=Path)
+parser.add_argument('--flanks', action='store_true', help='compare post-flank window endpoints')
+args = parser.parse_args()
+src, dst = args.src, args.dst
 shutil.copytree(src, dst)
 f = dst / 'ReadAlign_stitchPieces.cpp'
 s = f.read_text()
@@ -26,4 +31,19 @@ s = s[:start] + r'''    std::ostringstream replay;
     }
 ''' + s[end:]
 assert s.count('recordAnchor(')==3
+if args.flanks:
+    first = s.index('    replay << " W";')
+    last = s.index('    for (uint iWin=0;iWin<nW;iWin++) {//extend windows with flanks', first)
+    after = s.index('    nWall=nW;', last)
+    dump = s[first:last].replace('        if (!dump || fprintf', r'''        static bool header = false;
+        if (!header) {
+            if (!dump) std::abort();
+            std::ostringstream bins;
+            bins << "F " << P.winFlankNbins << ' ' << P.winBinN;
+            for(uint b=0;b<P.winBinN;++b) bins << ' ' << mapGen.chrBin[b>>P.winBinChrNbits];
+            if (fprintf(dump,"%s\n",bins.str().c_str())<0) std::abort();
+            header=true;
+        }
+        if (!dump || fprintf''')
+    s = s[:first] + s[last:after] + dump + s[after:]
 f.write_text('#include <mutex>\n#include <sstream>\n'+s)

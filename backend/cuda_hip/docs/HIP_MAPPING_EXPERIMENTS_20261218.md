@@ -84,6 +84,12 @@ nvcc -std=c++17 -O3 -arch=sm_89 -DGPUBIO_ENABLE_CUDA=1 -Ibackend/cuda_hip/includ
 
 `anchors8/test2/replay.log`: 500000 records, 9780681 anchors, 4915525 checked slots including 559 merged slots, zero overflows and zero mismatching records. The instrumented vanilla CPU matched vanilla Solo.out, SJ.out.tab and non-timing Log.final.out. Synthetic boundary cases checked strand separation, adjacent chromosomes and two-sided merges; deliberate overflow and a one-slot reference error both returned nonzero. This is not a production speed result. GPU seed resolution, post-flank assignment on these reads and scoring are not covered.
 
+## Combined anchor and flank replay (offline, NVIDIA)
+
+Pass `--flanks` to the preceding dump script with fresh directories. The first line carries the flank width and per-bin chromosome IDs; the CPU reference windows are now recorded after extension. The same executable accepts both formats. Under `hip_iter_2346/anchors9`, `pre_overlap.log` and `post_overlap.log` both show 500000 records, 9780681 resolved anchors, 4915525 checked slots, 559 merged slots, no overflow, no same-strand overlap and no differences. The instrumented CPU passed Solo/SJ/non-timing statistics against vanilla. A synthetic chromosome-edge case passed and changing one expected endpoint failed as intended.
+
+On the historical single read, flanks 4 and 8 had no overlap; flank 13 triggered overlap with matching endpoints. An endpoint match alone does not certify ownership in overlap regions: preserve original flank write order or fall back. A synthetic pair sharing one bin triggered overlap only on the same strand. This test does not assign non-anchor hits or measure production throughput.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
