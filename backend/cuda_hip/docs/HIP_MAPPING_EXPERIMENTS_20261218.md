@@ -174,6 +174,10 @@ Branch `exp/se-primary-current` commit `d7f58a4` removes the n_a<=64 restriction
 
 Branch `exp/pe-short-fast` commit `44231fd` removes the PE l_read<301 gates in the contiguous, rescue and multimap fast certifiers. On mouse DRR091092 PE100 (11,623,542 pairs) fast hits rise from 0 to 8858517 (76.2%), but BAM L2 canonical diff is 233 qnames and SJ.out.tab, ReadsPerGene.out.tab and Log.final.out differ from vanilla. Wall was 86.4 s under heavy host load versus the earlier 31.5 s safe run, so no speedup is claimed. The historical short-PE gate is necessary until PE short-read window/scoring parity is fixed; not merged.
 
+## pre_sa coverage expansion and consumer chunk experiment
+
+Branch `exp/presa-large` commit `a646284` raises kMaxPreSaPerSlot from 2M to 16M and the per-read pre-resolve limit from 8192 to 65536. 500k fallback dump records with pre_sa rise from 62153 to 168862 (out of 201112 fallback calls), and Solo/SJ/Log stay 0-DIFF. A 500k ABBA against the safe binary showed no CPU-consume reduction (average about 1.46 s both, host load ~25), so SA lookup is not the fallback bottleneck; not merged. The env-gated consumer chunk experiment (`GPUBIO_CONSUME_CHUNK`, default 64, commit `f4945aa`) passed 0-DIFF for chunk sizes 64/16/8/4/1, but host load ~35 made wall/CPU timings unreliable. Diagnostics show the high-cost fallback buckets are dominated by fp20/fp13/fp21 and class 0 (unique contiguous) CPU work, confirming that exact multi-window/indel/spliced scoring, not pre_sa, is the remaining lever.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
