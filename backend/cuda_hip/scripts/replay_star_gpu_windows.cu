@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <chrono>
 using U = unsigned long long;
 using gpubio::ops::IndexMeta;
 using gpubio::ops::SeedPiece;
@@ -179,6 +180,7 @@ GPUBIO_GLOBAL void resolve_batch(
 template<class T> T* alloc(size_t n){T* p=nullptr;CHECK(gpuMalloc(&p,(n+1)*sizeof(T)));return p;}
 struct RefWin { U size,threshold,last,reset; std::vector<Entry> entries; };
 int main(int argc,char** argv){
+    auto t_start=std::chrono::steady_clock::now();
     if(argc<6) return 2;
     const char* metaPath=argv[1]; const char* sjPath=argv[2]; const char* chrPath=argv[3];
     const char* dumpPath=argv[4]; const char* refPath=argv[5];
@@ -233,6 +235,7 @@ int main(int argc,char** argv){
             }
         }
     }
+    auto t_loaded=std::chrono::steady_clock::now();
     U nRecs=(U)recs.size();
     std::vector<U> winStart(nRecs), winCap(nRecs);
     U sumCaps=0;
@@ -255,13 +258,17 @@ int main(int argc,char** argv){
     CHECK(gpuMemcpy(dWinCap,winCap.data(),nRecs*sizeof(U),gpuMemcpyHostToDevice));
     auto dWin=alloc<Window>(sumCaps); auto dState=alloc<State>(sumCaps); auto dCand=alloc<Entry>((size_t)sumCaps*seedCap);
     auto dWC=alloc<U>(nRecs); auto dFC=alloc<U>(nRecs);
+    auto t_alloc=std::chrono::steady_clock::now();
     resolve_batch<<<(nRecs+127)/128,128>>>(meta,dSj,dChr,winN,dist,flank,maxWindows,seedCap,winBits,nRecs,dRec,dPieces,dPre,dWinStart,dWinCap,dWin,dState,dCand,dWC,dFC);
     CHECK(gpuGetLastError());
+    CHECK(gpuDeviceSynchronize());
+    auto t_kernel=std::chrono::steady_clock::now();
     std::vector<State> states(sumCaps); std::vector<Entry> cand((size_t)sumCaps*seedCap);
     std::vector<U> wc(nRecs), fc(nRecs);
     if(sumCaps){ CHECK(gpuMemcpy(states.data(),dState,sumCaps*sizeof(State),gpuMemcpyDeviceToHost)); CHECK(gpuMemcpy(cand.data(),dCand,(size_t)sumCaps*seedCap*sizeof(Entry),gpuMemcpyDeviceToHost)); }
     CHECK(gpuMemcpy(wc.data(),dWC,nRecs*sizeof(U),gpuMemcpyDeviceToHost));
     CHECK(gpuMemcpy(fc.data(),dFC,nRecs*sizeof(U),gpuMemcpyDeviceToHost));
+    auto t_copy=std::chrono::steady_clock::now();
     CHECK(gpuFree(dMeta)); CHECK(gpuFree(dSj)); CHECK(gpuFree(dChr)); CHECK(gpuFree(dRec)); CHECK(gpuFree(dPieces)); CHECK(gpuFree(dPre));
     CHECK(gpuFree(dWinStart)); CHECK(gpuFree(dWinCap)); CHECK(gpuFree(dWin)); CHECK(gpuFree(dState)); CHECK(gpuFree(dCand)); CHECK(gpuFree(dWC)); CHECK(gpuFree(dFC));
     U winDiff=0, readDiff=0, stateDiff=0, candDiff=0, totalWins=0;
@@ -288,6 +295,9 @@ int main(int argc,char** argv){
             }
         }
     }
+    auto t_cmp=std::chrono::steady_clock::now();
+    auto ms=[&](auto a,auto b){return std::chrono::duration_cast<std::chrono::microseconds>(b-a).count()/1000.0;};
+    std::cerr<<"TIMING load="<<ms(t_start,t_loaded)<<" alloc="<<ms(t_loaded,t_alloc)<<" kernel="<<ms(t_alloc,t_kernel)<<" copy="<<ms(t_kernel,t_copy)<<" compare="<<ms(t_copy,t_cmp)<<"\n";
     std::cout<<"records="<<nRecs<<" windows="<<totalWins<<" window_diff="<<winDiff<<" read_diff="<<readDiff<<" state_diff="<<stateDiff<<" cand_diff="<<candDiff<<'\n';
     return winDiff || readDiff || stateDiff || candDiff;
 }
