@@ -463,3 +463,29 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
     CPU-avx2 96.074/126.193/174.335s、Parabricks 265.876/292.372/280.148s；
     注意最终严格 L2 用的是临床配置 + `grch38/idx`，与旧 PB 配置/索引不同，不能直接做同配置
     加速比；如需同配置 PB 对照需另跑 PB。TAIR/HCC 尚无 PB 运行（TAIR 未建 PB index；HCC 文件缺失）。
+
+### 7.5 短读长 stitch 优化（`9583879`，2026-12-17）
+- 将 PRJNA 短 PE101 的 non-merged primary 查询重新放回优化的 `stitchWindowAligns`
+  （`readLength<150` 且非 merged 时不再强制 vanilla safe swa）；只有 PE-merged 查询继续走
+  `stitchWindowAligns_safe`。候选集 CPU L2 PASS，full SRR628584 BAM L2 PASS。
+- 结果（16T，同机）：
+  - `SRR628584` **25.233s**（原 29.586s，约 -15%；CPU 95.771s，**3.80×**）
+  - `SRR628582` **35.377s**（原 39.677s，约 -11%；CPU 116.808s，**3.30×**）
+  - `SRR628589` **51.774s**（原 62.171s，约 -17%；CPU 155.866s，**3.01×**）
+  - 三个全量样本的 SJ/ReadsPerGene/Log metrics 和 BAM L2 均 **0-DIFF PASS**（582/589 BAM L2
+    结果写入 `test_warmsafe_full/{SRR628582,SRR628589}_bam_l2.txt`）。
+  - `PRJNA500k` **6.698s**（原 8.180s；CPU 33.269s，4.97×），SJ/Gene/Log + BAM L2 PASS。
+  - `500k solo` PASS **7.637s**；`32MB 2M` SJ/Gene/Chim/Log + BAM L2 PASS（复测 3.310s，
+    同代码此前 2.901s，存在主机波动）；TAIR10 SJ/Gene/Log PASS（复测 47.245s，同代码此前
+    45.757s）。Full 3B 路径不受影响，仍为 **378.610s**（`fe24e72` 已验证）。
+- 尝试过但未采用的加速（均保持严格 L2 后评估）：
+  - 只恢复短读长 primary `fast_ok=1` 并 gate 掉 overlap 对：候选/全量 L2 PASS，但 SRR628584
+    全量 **33.2s**（比 safe 29.6s 更慢；fast 路径 host 处理/候选读取开销超过收益）。
+  - 短读长启用 memo/dom/edge/BB/FAC 标志、nWA fast path/coalescing、或跳过 certifier/rescue
+    kernel：候选/部分全量可 PASS，但 full SRR628584 实测 26.6–28.3s（慢于 25.2s），未采用；
+    `SW_FAIL` 在短读长候选上会引入差异，保持门禁。
+- 剩余性能空间（Pi Neon 2026-12-17 评估，`runs/parity/pi_neon_perf2_response.md`）：
+  - PRJNA 当前已接近其“加固 primary 恢复”下界（22–25/29–33/46–52s），再往下需修复
+    PE-overlap/merged fast certifier 或其它 fast_ok 类型；属中高风险、数天工作量。
+  - Full 3B 剩余可信空间约 **40–75s**（Route A CPU 精确窗口剪枝 25–50s；Route B 因
+    anchor-only 已实现收益下调至 20–45s 且风险高，不建议）。
