@@ -2662,7 +2662,7 @@ extern "C" void gpubio_set_preresolved_sa(const uint64_t* ptr) {
     # Strike 57C + 59B + 68C: Exact 0-DIFF nWA>=2 Position-Wise Envelope Kadane window pre-filter (PE AND mRA SE!)
     old_single_diag_end = "                winMateSingleDiag = (uint8)((okM[0] ? 1U : 0U) | (okM[1] ? 2U : 0U));"
     new_single_diag_end = r'''                winMateSingleDiag = (uint8)((okM[0] ? 1U : 0U) | (okM[1] ? 2U : 0U));
-                if (!gb_env_disable_win_prune && (readLength[0] >= 150U) && (((readNmates == 2 && chimImpNow && winMinKeepScore > 0) || (readNmates == 1 && P.pCh.segmentMin > 0 && trBest->maxScore >= (intScore)P.pCh.segmentMin)) && nwa <= 256U && !P.var.yes && P.outFilterBySJoutStage != 2 &&
+                if (!gb_env_disable_win_prune && (readLength[0] >= 150U) && (((readNmates == 2 && chimImpNow && winMinKeepScore > 0) || (readNmates == 1 && ((P.pCh.segmentMin > 0 && trBest->maxScore >= (intScore)P.pCh.segmentMin) || (P.pCh.segmentMin == 0 && chimImpNow && winMinKeepScore > 0)))) && nwa <= 256U && !P.var.yes && P.outFilterBySJoutStage != 2 &&
                     !P.alignEndsType.ext[0][0] && !P.alignEndsType.ext[0][1] &&
                     !P.alignEndsType.ext[1][0] && !P.alignEndsType.ext[1][1])) {
                     const char* RseqK = R[trA.roStr == 0 ? 0 : 2];
@@ -2746,7 +2746,7 @@ extern "C" void gpubio_set_preresolved_sa(const uint64_t* ptr) {
                             }
                             ubSum += best + (int)nSj[f] * sjUnit;
                         }
-                        int effKeep = (readNmates == 2) ? (int)winMinKeepScore : (int)P.pCh.segmentMin;
+                        int effKeep = (readNmates == 2) ? (int)winMinKeepScore : ((P.pCh.segmentMin > 0) ? (int)P.pCh.segmentMin : (int)winMinKeepScore);
                         if (ubSum < effKeep) {
                             if (st_diag) g_st_ns[7].fetch_add(1, std::memory_order_relaxed);
                             continue;
