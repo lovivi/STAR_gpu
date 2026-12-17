@@ -186,6 +186,10 @@ Correctness: 500k/5M/20M and full 3B Solo/SJ/Log 0-DIFF; 100k and 500k STARsolo 
 
 A fair full 3B A/B at load ~7: off wall 347.02 s / mapping 334 s / cpuConsume 329.84 s; on wall 336.60 s / mapping 323 s / cpuConsume 319.86 s, both 0-DIFF (about 2.5-3.4% faster). The default production binary full 3B run gave wall 338.49 s, mapping 325 s, cpuConsume 321.62 s, 0-DIFF; fast hits remain 179,513,944. Mapping is about 4.1x versus vanilla CPU, still far from the 10x target.
 
+## Remaining multi-candidate window structure
+
+500k reference window distribution: single-candidate 4,127,647; multi-candidate 787,319, of which 80,374 contain SJ and 706,945 do not. Among multi-candidate non-SJ windows, 29,122 (4.1%) have >8 distinct diagonals and 15,826 (2.2%) have >16. The existing nWA>=2 envelope prune handles up to 8 diagonals. Branch `exp/prune-diag16` commit `9eb0032` extends it to 16 with a single-process A/B toggle; 500k group 16 was 32.61 us/call vs group 8 32.42 us/call, i.e. no gain (slightly slower). The remaining CPU fallback cost is dominated by class-2 multi-candidate different-diagonal windows whose upper bound is not below threshold; reducing it requires faster exact multi-seed stitching or GPU scoring, not a larger diagonal cap.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
