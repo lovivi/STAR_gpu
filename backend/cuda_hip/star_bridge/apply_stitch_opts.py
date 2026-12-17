@@ -15,6 +15,7 @@ Optimizations (all 100.000% mathematically 0-DIFF):
   6. Exact generalized suffix single-diagonal pruneSkip.
   7. Optional GPUBIO_SKIP_FREEGEN=1 in STAR.cpp.
 """
+import os
 import sys
 import re
 from pathlib import Path
@@ -2871,6 +2872,44 @@ static inline void gb_stitch_dispatch(uint iA, uint nA, int Score, bool WAincl[]
         sp = sp.replace("if (nWA[iW] >= 2 && !P.var.yes && P.outFilterBySJoutStage != 2) {",
                         "if (nWA[iW] >= 2 && readLength[0] >= 150U && !(P.readNmates == 2 && readNmates == 1) && !P.var.yes && P.outFilterBySJoutStage != 2) {")
         sp = sp.replace("static inline void gb_stitch_dispatch", "// gb_safe_stitch: short reads and PE-merged SE queries use vanilla stitchWindowAligns_safe\nstatic inline void gb_stitch_dispatch", 1)
+    if os.getenv("GPUBIO_BUILD_STITCH_PHASES") == "1":
+        timer = '''#include <atomic>
+#include <chrono>
+#include <cstdio>
+static std::atomic<unsigned long long> g_stitch_prep_ns{0}, g_stitch_after_ns{0}, g_stitch_calls{0}, g_stitch_early{0};
+struct StitchPhaseTimer {
+    std::chrono::steady_clock::time_point t0, t1;
+    bool marked = false;
+    StitchPhaseTimer() : t0(std::chrono::steady_clock::now()) {}
+    void mark() { t1 = std::chrono::steady_clock::now(); marked = true; }
+    ~StitchPhaseTimer() {
+        auto t2 = std::chrono::steady_clock::now();
+        if (marked) {
+            g_stitch_prep_ns.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count(), std::memory_order_relaxed);
+            g_stitch_after_ns.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(t2 - t1).count(), std::memory_order_relaxed);
+        } else {
+            g_stitch_prep_ns.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(t2 - t0).count(), std::memory_order_relaxed);
+            g_stitch_early.fetch_add(1, std::memory_order_relaxed);
+        }
+        g_stitch_calls.fetch_add(1, std::memory_order_relaxed);
+    }
+};
+struct StitchPhaseReport {
+    ~StitchPhaseReport() {
+        fprintf(stderr, "STITCH_PHASES calls=%llu early=%llu prep_ms=%.3f after_ms=%.3f\\n",
+                g_stitch_calls.load(), g_stitch_early.load(),
+                g_stitch_prep_ns.load() * 1e-6, g_stitch_after_ns.load() * 1e-6);
+    }
+};
+static StitchPhaseReport g_stitch_report;
+'''
+        assert "void ReadAlign::stitchPieces(char **R, uint Lread) {\n" in sp, "stitchPieces entry not found"
+        assert "    //TODO remove windows that have too many alignments\n" in sp, "stitch phase marker not found"
+        sp = timer + sp
+        sp = sp.replace("void ReadAlign::stitchPieces(char **R, uint Lread) {\n",
+                        "void ReadAlign::stitchPieces(char **R, uint Lread) {\n    StitchPhaseTimer __stitch_timer;\n", 1)
+        sp = sp.replace("    //TODO remove windows that have too many alignments\n",
+                        "    __stitch_timer.mark();\n    //TODO remove windows that have too many alignments\n", 1)
     sp_p.write_text(sp)
     print(f"[OK] Patched {sp_p} with Strike 6E (nWA==1 inline fast-path) + short-read/merged safe dispatch")
 

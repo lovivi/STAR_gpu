@@ -120,6 +120,12 @@ Run `STAR_TRACE_RAW=1 dump_star_insert.py star_vanilla/source NEW_SOURCE`, build
 
 500k calls: prep (window creation, flank extension, candidate insertion) 3095.703 ms thread-sum; after (window stitching/extension/scoring) 5618.627 ms; total 8714.330 ms. Prep is 35.5% and after is 64.5% of measured stitchPieces work. These are thread-sum values across 16 threads, not wall time, and cover all vanilla reads rather than only the production GPU fallback subset. This argues that GPU window preprocessing alone cannot close the mapping gap; window-level extension/scoring is the larger target.
 
+## Production fallback stitch phase split (500k GPU run)
+
+Build with `GPUBIO_BUILD_STITCH_PHASES=1` and run with `GPUBIO_SKIP_FREEGEN` unset so the process-exit report is emitted. The env-gated instrumentation is in `apply_stitch_opts.py`; default builds are unchanged. `hip_iter_2346/phase14/test` matched vanilla Solo/SJ/non-timing statistics.
+
+Production GPU fallback path: 201112 stitchPieces calls (527 early returns), prep 2478.202 ms and after 3998.076 ms thread-sum. Prep is 38.3% and the following window stitching/extension/scoring is 61.7% of the measured fallback stitch work. This is close to the all-read vanilla split (35.5%/64.5%) and confirms that window preprocessing alone is not sufficient; GPU window-level extension/scoring remains the larger target.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
