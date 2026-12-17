@@ -230,6 +230,10 @@ Current default binary on yeast SRR30570751 matches `std_cpu_vanilla`: SJ, GeneC
 
 Branch `exp/lb-sensitivity` commit `56356b0` adds `GPUBIO_DISABLE_GPU_LB` and A/B-tests the existing PE score LB on mouse DRR091092 PE100. ABBA under low load: LB on cpuConsume 14.93/14.98 s vs off 15.43/15.63 s (about 4-5% lower); wall was roughly neutral (on 20.80/21.25 s vs off 20.50/21.36 s), user time slightly lower on. This confirms that a valid per-read score lower bound is a useful CPU-pruning lever and motivates a verified SE-specific LB (not reuse of the PE `fast_t_span` semantics). The branch is diagnostic and not merged.
 
+## SE single-candidate LB tightness
+
+`replay_star_cross_scores.cu` now writes per-window stats with `CROSS_STATS`: reference best score, best single-candidate score, match flags, nWinTr and nUnique. It processed 605,015 cross-diagonal windows in 7.87 s wall including genome load. Joined with the 62,153 pre_sa fallback reads from fbdump21: for n_a>512 reads, 11,695 have cross windows and 86.1% have best-single score equal to the reference best cross-window score (mean ratio 0.976); for n_a 65..512, 78.9% (mean 0.950); for n_a<=64, 41.1% (mean 0.837). For n_a>512, 43,832 of 85,641 cross windows have nWinTr==1. A GPU SE LB kernel that computes the max single-candidate extension score would therefore be tight for most high-cost fallback reads and is the next implementation target.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
