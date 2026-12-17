@@ -102,6 +102,12 @@ Run `dump_star_insert.py star_vanilla/source NEW_SOURCE`, build the copy, then p
 
 `hip_iter_2346/insert11/test2` passed vanilla 500k Solo/SJ/non-timing statistics. `insert11/replay.log`: 4915525 windows, 12102157 events, 6774836 retained, 44783 replacements, 69615 evicted entries and 94 reset windows; zero mismatches. The original diagnostic aborted on a change in nW. The revised recorder captures the actual all-anchor capacity branch: STAR sets nW to zero for the read. A future combined implementation must propagate this beyond the local window. Synthetic equal-start ordering and reset controls passed; reversing the expected entries or clearing the expected reset bit each caused one mismatch. No production timing claim.
 
+## Read-level reset propagation (offline, NVIDIA)
+
+Pass `insert.bin reads.bin` to the insertion replay. The sidecar contains one native uint64 pair per record (initial window slots, final nW), serialized under the same lock. Only offsets derived from the initial counts are uploaded. Per-window reset flags persist across batches; any flagged slot zeroes the read's count, without conflating already-empty reads with resets.
+
+`hip_iter_2346/insert12/replay.log`: 500000 records, 527 initially empty, 94 reset reads spanning 2308 slots, zero read-count differences and zero window differences. The diagnostic CPU matched vanilla Solo/SJ/non-timing statistics. Synthetic cases put a two-window read across the 131072-window batch boundary, with the reset on either side. Both passed, and a deliberately wrong final count caused exactly one read mismatch in each. This checks nW, not downstream map-marker propagation or production throughput.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.

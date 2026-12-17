@@ -53,8 +53,34 @@ GPUBIO_GLOBAL void insert_windows(const Job* jobs, U count, const Entry* input, 
 }
 #define CHECK(x) do{if((x)!=0) throw std::runtime_error(#x);}while(0)
 template<class T> T* alloc(size_t n){T* p=nullptr;CHECK(gpuMalloc(&p,(n+1)*sizeof(T)));return p;}
+GPUBIO_GLOBAL void save_reset(const State* states, U n, unsigned char* flags){
+    U i=blockIdx.x*blockDim.x+threadIdx.x;
+    if(i<n) flags[i]=states[i].overflow!=0;
+}
+GPUBIO_GLOBAL void finish_reads(const U* offsets,U n,const unsigned char* flags,U* result){
+    U i=blockIdx.x*blockDim.x+threadIdx.x;
+    if(i>=n) return;
+    U first=offsets[i], end=offsets[i+1];
+    for(U w=first;w<end;++w) if(flags[w]){result[i]=0;return;}
+    result[i]=end-first;
+}
 int main(int argc,char** argv){
-    if(argc!=2) return 2;
+    if(argc!=2 && argc!=3) return 2;
+    std::vector<U> offsets{0}, expectedReads;
+    unsigned char* flags=nullptr;
+    if(argc==3){
+        std::ifstream reads(argv[2],std::ios::binary);
+        if(!reads) return 2;
+        while(reads.peek()!=EOF){
+            U pair[2];
+            if(!reads.read(reinterpret_cast<char*>(pair),sizeof(pair)) || pair[0]>65535 ||
+               offsets.back()+pair[0]>0xffffffffULL || expectedReads.size()>=100000000) return 2;
+            offsets.push_back(offsets.back()+pair[0]);
+            expectedReads.push_back(pair[1]);
+        }
+        if(reads.bad() || expectedReads.empty()) return 2;
+        flags=alloc<unsigned char>(offsets.back());
+    }
     std::ifstream f(argv[1],std::ios::binary);
     if(!f) return 2;
     U windows=0,events=0,kept=0,replaced=0,evicted=0,overflow=0,diff=0;
@@ -79,6 +105,11 @@ int main(int argc,char** argv){
         if(!input.empty()) CHECK(gpuMemcpy(di,input.data(),input.size()*sizeof(Entry),gpuMemcpyHostToDevice));
         insert_windows<<<(jobs.size()+127)/128,128>>>(dj,jobs.size(),di,dw,ds);
         CHECK(gpuGetLastError());
+        if(flags){
+            if(windows+jobs.size()>offsets.back()) return 2;
+            save_reset<<<(jobs.size()+127)/128,128>>>(ds,jobs.size(),flags+windows);
+            CHECK(gpuGetLastError());
+        }
         std::vector<Entry> out(input.size());std::vector<State> states(jobs.size());
         if(!out.empty()) CHECK(gpuMemcpy(out.data(),dw,out.size()*sizeof(Entry),gpuMemcpyDeviceToHost));
         CHECK(gpuMemcpy(states.data(),ds,states.size()*sizeof(State),gpuMemcpyDeviceToHost));
@@ -98,5 +129,26 @@ int main(int argc,char** argv){
         windows+=jobs.size();events+=input.size();kept+=expected.size();
     }
     std::cout<<"windows="<<windows<<" events="<<events<<" reference_kept="<<kept<<" replaced="<<replaced<<" evicted="<<evicted<<" overflow="<<overflow<<" diff="<<diff<<'\n';
-    return !windows || f.bad() || diff;
+    U readDiff=0;
+    if(flags){
+        if(windows!=offsets.back()) return 2;
+        auto dOffsets=alloc<U>(offsets.size());
+        auto dResult=alloc<U>(expectedReads.size());
+        CHECK(gpuMemcpy(dOffsets,offsets.data(),offsets.size()*sizeof(U),gpuMemcpyHostToDevice));
+        finish_reads<<<(expectedReads.size()+127)/128,128>>>(dOffsets,expectedReads.size(),flags,dResult);
+        CHECK(gpuGetLastError());
+        std::vector<U> result(expectedReads.size());
+        CHECK(gpuMemcpy(result.data(),dResult,result.size()*sizeof(U),gpuMemcpyDeviceToHost));
+        CHECK(gpuFree(dOffsets)); CHECK(gpuFree(dResult)); CHECK(gpuFree(flags));
+        U empty=0,resets=0,discarded=0;
+        for(size_t i=0;i<result.size();++i){
+            U before=offsets[i+1]-offsets[i];
+            if(!before) ++empty;
+            else if(!result[i]){++resets; discarded+=before;}
+            if(result[i]!=expectedReads[i] && ++readDiff<=3)
+                std::cerr<<"record="<<i<<" before="<<before<<" got="<<result[i]<<" expected="<<expectedReads[i]<<'\n';
+        }
+        std::cout<<"records="<<result.size()<<" empty="<<empty<<" resets="<<resets<<" reset_slots="<<discarded<<" read_diff="<<readDiff<<'\n';
+    }
+    return !windows || f.bad() || diff || readDiff;
 }

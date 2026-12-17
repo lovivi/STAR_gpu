@@ -26,6 +26,9 @@ s = s[:start] + r'''    using Entry = std::array<uint64_t,7>;
     {
         std::lock_guard<std::mutex> guard(lock);
         if(!fp) { perror("insert.bin"); std::abort(); }
+        static FILE* reads=fopen((P.outFileNamePrefix+"reads.bin").c_str(),"wbx");
+        const uint64_t bounds[]={events.size(),nW};
+        if(!reads || fwrite(bounds,sizeof(bounds),1,reads)!=1) std::abort();
         if(nW!=events.size()) {
             fprintf(stderr,"WINDOW_RESET read=%llu before=%zu after=%llu marker=%d\n",(unsigned long long)iRead,events.size(),(unsigned long long)nW,(int)mapMarker);
             if(nW!=0 || mapMarker!=MARKER_TOO_MANY_ANCHORS_PER_WINDOW) std::abort();
