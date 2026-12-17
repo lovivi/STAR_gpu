@@ -39,4 +39,17 @@ Under hip_iter_2346/m5/io3 only gpu-prefixed directories are GPU tests (the init
 
 sa16m.patch increased per-slot SA capacity from 2M to 16M words (+448 MiB each GPU and pinned host across four slots). 500k passed; 5M mapRun fell from 8.770 to 8.375 s but the 20M ABBA did not reproduce it. m20/cpu: vanilla mapping ~102 s, wall 153.775 s. m20/a1,a2 vs b1,b2: mean mapRun 24.303 vs 24.517 s, loopTotal 21.640 vs 21.249 s, wall 30.141 vs 30.122 s. All four GPU runs: 20M queries, 12015436 hits, Solo/SJ/statistics pass. Reverted; no credible wall gain. The 20M target for 10x is ~10.2 s, below even the current ~12 s producer load time. Both consumer and producer need improvement.
 
+## Single-window score bound: shadow only
+
+Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
+
+500k timing-only run: 2,555,717 of 3,533,369 windows were single non-SJ candidates with a positive prior threshold and an emitted first transcript below it. They accounted for 45.51% of timed window thread work, not of wall time. The separate bound run examines up to 32 bases per side, takes the best prefix or the observed sum plus an all-match tail, and keeps the seed score. Counts below compare the first emitted score with that bound, including conservative fallback to INT_MAX when ineligible.
+
+| Reads | Timed windows | Compared (classes 4–7) | Bound below threshold | Score above bound |
+|---|---:|---:|---:|---:|
+| 500k | 3,533,369 | 2,724,840 | 1,469,382 | 0 |
+| 5M | 34,661,308 | 26,669,616 | 14,328,280 | 0 |
+
+Both shadow runs passed vanilla Solo/SJ/non-timing statistics, as did the restored 500k build. These observations do not prove safe deletion: preserve transcript capacity, mate-score updates, ordering and tie handling. No speedup inferred from counts.
+
 The clean diagnostic shows 57769 reads with n_a>512 costing 3877.22 of 6458.87 ms cumulative CPU stitch time. Prioritize reducing CPU visits to repetitive SA hits rather than raising GPU limits. For a conservative prefilter prototype, preserve anchor and SJ entries, strand handling, original order, multiplicities and offsets. Require a shadow comparison against actual CPU window membership before enabling any filtering; ambiguous cases must fall back. Reject codes 20 and 21 each combine multiple causes; labels are not counts of a single overflow type.
