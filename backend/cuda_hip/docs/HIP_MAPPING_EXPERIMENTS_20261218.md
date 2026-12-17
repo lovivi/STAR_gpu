@@ -114,6 +114,12 @@ Run `STAR_TRACE_RAW=1 dump_star_insert.py star_vanilla/source NEW_SOURCE`, build
 
 `hip_iter_2346/joint13/test` passed vanilla 500k Solo/SJ/non-timing statistics. `joint13/full500k.log`: 500000 reads, 241635745 raw events, 4915525 GPU windows, 12102157 reference window events; window, read, state and candidate differences all zero. The 50k subset took 5.06 s and the full 500k took 53.71 s wall, including file I/O, host/device copies and host-side reference comparison; this is an offline validation harness, not a production mapping timing. The device performs ordered anchor window creation, chromosome-bounded flank extension, non-anchor ownership lookup, candidate insertion/replacement/eviction and read-level all-anchor capacity reset. It starts from resolved candidate coordinates; SA coordinate resolution, extension, scoring, stitching and production integration remain unvalidated.
 
+## CPU stitch phase split (vanilla, 500k)
+
+`time_star_stitch_phases.py star_vanilla/source NEW_SOURCE` instruments a fresh vanilla copy around the window-construction/candidate-insertion phase and the following window stitching/extension/scoring phase. `hip_iter_2346/stitchtime14/test` passed the vanilla Solo/SJ/non-timing checks.
+
+500k calls: prep (window creation, flank extension, candidate insertion) 3095.703 ms thread-sum; after (window stitching/extension/scoring) 5618.627 ms; total 8714.330 ms. Prep is 35.5% and after is 64.5% of measured stitchPieces work. These are thread-sum values across 16 threads, not wall time, and cover all vanilla reads rather than only the production GPU fallback subset. This argues that GPU window preprocessing alone cannot close the mapping gap; window-level extension/scoring is the larger target.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
