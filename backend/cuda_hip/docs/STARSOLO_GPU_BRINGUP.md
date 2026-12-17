@@ -537,3 +537,17 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
     用 2–3 次取中位数。
 - 最终二进制 PRJNA 全量复测：`SRR628584/582/589` = **26.376 / 35.364 / 50.734s**，SJ/Gene/Log
   与 CPU 基线一致；canonical BAM L2 正在最终复核（此前 `9583879` 输出已 BAM L2 PASS）。
+
+#### 7.7.3 最终验证汇总（`97a669f`，HCC 按新目标标注为缺数据跳过）
+- Full 3B：**364.558s**，hits **179,513,944（59.70%）**；Solo/SJ/Log 0-DIFF PASS。
+- PRJNA182344 全量最终复测：**26.376 / 35.364 / 50.734s**（CPU 95.771/116.808/155.866s），
+  SJ/Gene/Log 与 BAM L2 全部 **0-DIFF PASS**（BAM L2 qnames 10,505,033 / 14,192,011 / 17,848,203，
+  `canonical_diff_qnames=0`）。
+- 500k solo：PASS（final 8.083s，hits 298,888）；32MB 2M：PASS（3.020s，SJ/Gene/Chim/Log）；
+  TAIR10：PASS（47.353s，SJ/Gene/Log）；PRJNA500k：PASS（6.698s，BAM L2，路径不受 SE-only
+  改动影响）。
+- SE 剪接守卫创新：+11.76M SE spliced fast reads（55.79%→59.70%），严格 0-DIFF；full 3B
+  复测 364.558s 成为新 best（相对 370.887s -6.3s，相对 gated 375.743s -11.2s；仍存在 ±5–10s
+  主机波动）。
+- Parabricks：沿用已跑的 3B/PRJNA 旧日志（3B PB 2459.816s；PRJNA 旧 PB 配置/v50 索引与临床
+  配置不同，不作为同配置对照）；未重跑。NVIDIA 优先；AMD 仍后置未验证。
