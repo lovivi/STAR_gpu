@@ -16,4 +16,21 @@ The first three modes use the same experimental binary (runtime group width); do
 
 5M compressed SRR31868843 prefix, 16T ABBA, same SA experimental binary: 32 lanes 13.740 / 12.796 s, 8 lanes 13.656 / 13.213 s; mean loopTotal 5.656 vs 5.683 s. All four processed 5000000 reads, 2996154 fast hits each, and passed against fresh STAR_cpu (63.489 s). No reproducible advantage; retain production mapping unchanged.
 
+## Window experiments after 1e4b7a4
+
+Artifacts in the same directory: win1c.patch, win2.patch, win3.patch, shadow1e, shadow2, shadow3, skip2, skip3, m5/win2.sh and m5/win3.sh. Disable GPUBIO_SKIP_FREEGEN for thread-local diagnostic counters: early _exit loses the main thread's counts. 500k: 201112 fallback reads, 223412184 non-anchor hits. Single-anchor shadow checked 88 groups of 32. Multi-anchor shadow checked 16376 groups. Per-hit compaction checked 19561897 hits, kept 4089287, excluded 15472610 (6.93% of all non-anchor hits). Shadow and direct modes passed the 500k output checks for both multi-anchor variants.
+
+5M compressed prefix, 16T, two ABBA pairs per experiment, seconds (mean of two runs per mode). All eight GPU runs passed the original CPU output checks above. CPU mapping about 34 s by whole-second timestamps; 10x requires about 3.4 s, 30x about 1.13 s. Compare to mapRun, not loopTotal.
+
+| Runs | mapRun | idxBind | loopTotal | cpuConsume | wall |
+|---|---:|---:|---:|---:|---:|
+| wa baseline | 8.308 | 2.170 | 5.829 | 5.624 | 13.421 |
+| wb group skip | 8.616 | 2.624 | 5.696 | 5.553 | 13.475 |
+| ca baseline | 8.228 | 2.358 | 5.588 | 5.406 | 12.904 |
+| cb per-hit | 7.949 | 2.131 | 5.540 | 5.445 | 12.843 |
+
+Full 300706166-read historical comparison, same compressed inputs, 16T: runs/full_cpu_vanilla/stdout.log 17:06:07–17:28:24 = 1337 s vs final_33087e2_full3b/gpu/stdout.log 19:27:09–19:32:43 = 334 s. Mapping speedup 4.00x; 10x requires <=133.7 s and 30x <=44.57 s. The GPU run's 179.229 s cumulative prodLoad includes possible stalls; it is not an isolated decompression benchmark.
+
+Index binding explains most of the apparent per-hit gain. No robust improvement; neither candidate promoted. Forced rebuild and postwin 500k comparison passed. Next: separate fixed setup and input supply from CPU stitch cost on a larger prefix. Do not count a warm index or excluded I/O as a same-scope speedup.
+
 The clean diagnostic shows 57769 reads with n_a>512 costing 3877.22 of 6458.87 ms cumulative CPU stitch time. Prioritize reducing CPU visits to repetitive SA hits rather than raising GPU limits. For a conservative prefilter prototype, preserve anchor and SJ entries, strand handling, original order, multiplicities and offsets. Require a shadow comparison against actual CPU window membership before enabling any filtering; ambiguous cases must fall back. Reject codes 20 and 21 each combine multiple causes; labels are not counts of a single overflow type.
