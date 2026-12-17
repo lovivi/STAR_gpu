@@ -621,3 +621,21 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
   full 3B Solo/SJ/Log 0-DIFF，wall **339.435s**（mapRun **326.236s**，quants 8.606s）。
 - 累计 host fast-path：364.558s（97a669f）→ **339.435s**（-25.1s，约 6.9%）；
   CPU 1366.82s = **4.03×**，fresh 1440.94s = **4.24×**；hits 179,513,944（59.70%）。
+
+### 7.14 Host fast-path 阶段最终验证（代码 `33087e2` / 文档 HEAD 随后）
+- 最终 host fast-path 版本（`33087e2`，含 barcode 去物化/哈希/1MM、Q30 AVX2、outputReadCB 缓冲、writeSAM 快速返回、基因注释小集合、Transcript3p gate）：
+  - Full 3B 最新复测：**347.731s**（mapRun 333.466s，quants 8.834s，kernel 124.185s）；
+    同代码前一次 **339.435s**（mapRun 326.236s）。Solo/SJ/Log metrics 与 0-DIFF 基线一致；
+    hits 179,513,944（59.70%）。相对 `97a669f` 364.558s 改善 **16.8–25.1s（4.6%–6.9%）**，
+    主机波动约 ±5–8s。
+  - 500k solo：最终重建 PASS（7.853s）；Summary/Features/Barcodes/matrices/UMIperCellSorted/SJ/Log 全一致。
+  - PRJNA182344 最终复测：`SRR628584/582/589` = **29.362 / 35.999 / 51.862s**（CPU 95.771/116.808/155.866s，
+    3.26× / 3.24× / 3.01×；性能随主机波动，之前同路径为 26.376/35.364/50.734s）；SJ/Gene/Log + BAM L2
+    全 **0-DIFF PASS**（qnames 10,505,033 / 14,192,011 / 17,848,203，canonical_diff=0）。
+  - PRJNA500k：**6.684s**，SJ/Gene metrics 与已 L2 验证输出一致，canonical BAM L2 PASS。
+  - 32MB 2M：**3.035s**，SJ/Gene/Chim PASS；TAIR10：**48.327s**，SJ/Gene/Log PASS。
+  - 相对 CPU：full 3B archive 1366.82s → **3.93×–4.03×**（fresh 1440.94s → **4.14×–4.24×**）；
+    PRJNA500k 4.98×；32MB 3.85×；TAIR10 3.00×。
+- HCC1395 缺文件按用户目标忽略。
+- Parabricks 对照：复用旧日志（3B 旧 PB 2459.816s；PRJNA 旧 PB 配置/v50 不可直接同口径）；
+  未重跑。AMD 后置。
