@@ -603,3 +603,12 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
   full 3B Solo/SJ/Log 0-DIFF，wall **344.145s**（mapRun **330.737s**，quants 8.780s）。
 - 累计 host fast-path：364.558s（97a669f）→ **344.145s**（-20.4s，约 5.6%）；
   CPU 1366.82s = **3.97×**，fresh 1440.94s = **4.19×**；hits 179,513,944（59.70%）。
+
+### 7.12 Host fast-path：Transcript3p 未启用时跳过 transcriptConcordant 累积
+- `Transcriptome_classifyAlign.cpp` 仅在 `P.pSolo.featureYes[SoloFeatureTypes::Transcript3p]`
+  时向 `readAnnot.transcriptConcordant` push_back；默认 Gene-only STARsolo 不再为每条 read
+  做无用 vector 累积（仍保留 Gene 注释语义）。
+- 验证：500k PASS（7.694s，Solo/Stats/SJ/Log 全一致）；full 3B Solo/SJ/Log 0-DIFF，
+  wall **343.331s**（mapRun **329.980s**，quants 8.753s）。
+- 累计 host fast-path：364.558s（97a669f）→ **343.331s**（-21.2s，约 5.8%）；
+  CPU 1366.82s = **3.98×**，fresh 1440.94s = **4.20×**；hits 179,513,944（59.70%）。
