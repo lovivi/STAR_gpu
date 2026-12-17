@@ -395,3 +395,59 @@ Pi's delivery advice: freeze/tag current `8ffb564` for AMD validation now; do no
 block AMD for another round. If a 1–3 day window exists, spend 30–60 min on the
 Route B diagnostics first; implement only Route B (anchor-only outside windows +
 exact single-diagonal scoring) if the data supports it, otherwise ship current.
+
+
+---
+
+## 7. 真实完整数据验证迭代（2026-12-17；提交 `fe24e72`）
+
+### 7.1 发现并修复的三类正确性缺陷
+
+1. **短 PE101 的 GPU fast certifier 在全量 PRJNA 上误认证**
+   - 500k 子集通过但 10.5M–18M 全量暴露：候选 176 条 read 中 `fast_ok=1/2/5`
+     多次把 multi 误判为 unique / 选错剪接位点。
+   - 修复：为 PE/short 增加编译期 `cert_flags` bit5（PE 模式）；`try_certify_fast_contig_t`、
+     rescue、multimap 与 SE-multimap 核增加短读长/PE-run merged 查询门禁。
+     PE>=150bp 与 SE=150bp 的主路径保持原有 fast path。
+2. **PE-merged 查询与短读长 CPU stitch 不一致**
+   - PRJNA 临床配置（`chimSegmentMin=12` + `peOverlapNbasesMin=12`）暴露：候选集 CPU
+     路径与原版 STAR 在 54/173 条上不同，其中 5 条是 PE-merged 查询。
+   - 修复：新增 `stitchWindowAligns_safe.cpp.in`（原版函数逐字拷贝，仅改名为
+     `stitchWindowAligns_safe`）；短读长 **且** 配置了 chimeric/peOverlap 的运行，以及
+     所有 PE-run merged 查询，dispatch 到 vanilla safe stitch。CPU stitch 优化只在
+     `readLength[0] >= 150` 时启用（由原来 `nGenome>=500M || readLength>100` 改为
+     按读长门禁；TAIR PE100 非嵌合仍保留原优化路径，复测 45.76s）。
+3. **CPU 全量 `--useMetal No` segfault（非映射 bug）**
+   - 首次用 ASAN 定位：`BAMoutput::unsortedOneAlign` 在 2MB unsorted BAM 缓冲区尾部
+     `WRITE of size 294` 越界；旧检查只用 `bamSize2`，而 chimeric 第二轮传入 0。
+   - 修复：检查改为 `max(bamSize,bamSize2)`，单条记录大于缓冲区时直接 `bgzf_write`；
+     全量 CPU 不再崩溃。
+
+### 7.2 验证结果（最终二进制 `STAR_cuda_solo_0diff` @ `fe24e72`）
+
+| 数据集 | CPU 基线 | GPU 最终 | 结果 |
+|---|---|---|---|
+| PRJNA182344 `SRR628584` 全量（临床配置） | vanilla 95.771s | **29.586s**（3.24×） | SJ/ReadsPerGene/Log 指标 + BAM L2 **0-DIFF PASS** |
+| PRJNA182344 `SRR628582` 全量 | 116.808s | **39.677s**（2.94×） | 同上 **0-DIFF PASS** |
+| PRJNA182344 `SRR628589` 全量 | 155.866s | **62.171s**（2.51×） | 同上 **0-DIFF PASS** |
+| PRJNA182344 `SRR628584` CPU-safe 路径 | — | 52.362s | 全量 BAM L2 / SJ / Gene / Log **0-DIFF PASS** |
+| 32MB 2M PE150 bulk | 11.678s | **2.901s**（4.03×） | SJ/Gene/Chimeric(sorted)/Log + BAM L2 **0-DIFF PASS**；Tier hits 1,754,268 |
+| TAIR10 `SRR4420293` PE100 | 144.860s warm | **45.757s**（3.17×） | SJ/Gene/Log **0-DIFF PASS**；安全模式 hits=0 |
+| 500k solo | — | **8.525s** | `solo500k_check.sh` **PASS** |
+| Full 3B `SRR31868843` SE150 | archived 1366.82s / fresh 1440.94s | **378.610s**（3.61× archived） | Solo.out 10 文件 + SJ + Log metrics 与 `runs/full_solo_gpu_0diff_final` **0-DIFF**；hits 167,753,737；mapRun 365.389s，quants 8.980s，GPU kernel 128.541s |
+
+PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
+`/path/to/scratch/realdata_validation/prjna_full_clinical/`
+（`gpu_safe5/SRR*`、`compare/`、`candmaps/`；BAM L2 结果在各 `gpu_safe5/bam_l2_*.txt`）。
+500k/32MB/TAIR/3B 回归产物位于 `/path/to/scratch/realdata_validation/` 的
+`regress_solo500k/`、`regress_32mb/`、`regress_tair2/`、`regress_full3b/`。
+
+### 7.3 重要约束与尚未完成项
+- 短 PE101 的 safe 模式下 Tier-2/3 fast hits=0（PRJNA/TAIR）；加速来自 GPU seed
+  预解析 + 安全 CPU fallback。严格 0-DIFF 优先，未使用概率性放行。
+- PRJNA 的 18 条残余差异根因已定位为 **PE-overlap merged query** 路径；门禁后候选集和
+  三个全量样本均通过。不是通过忽略差异或放宽 L2 处理。
+- **HCC1395 第 1 组仍缺文件**：本机只有 `hcc1395_tumor1_391k_R1.fq`，缺
+  `391k_R2` 与 `cohort_2.17M_R1/R2`；待用户提供/同步。
+- CPU vs NVIDIA Parabricks 对照：旧的 PRJNA/3B 3-way 日志已存在可复用，待确认是否需要
+  用 `fe24e72` 重跑；TAIR/HCC 尚未做 Parabricks 对照。
