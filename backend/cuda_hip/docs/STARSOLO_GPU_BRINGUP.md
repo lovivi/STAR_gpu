@@ -526,3 +526,14 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
   SJ/Gene/Log PASS；PRJNA/500k/3B 的路径未受该 SE-only 改动影响（500k + full 3B 已重跑）。
 - 下一步转向把新增 11.76M SE spliced hits 转换为 wall 收益：按 `n_a`/CPU fallback 成本分层，
   仅对重尾 read 开放快路径，或优化 fast_ok=2/4 host 处理成本。
+
+#### 7.7.2 最终 3B 性能复测（`97a669f`，15:xx）
+- Full 3B 最新实测：wall **364.558s**（mapRun **351.321s**，quants 8.861s，GPU kernel 130.274s），
+  hits **179,513,944（59.70%）**；Solo.out、SJ、Log metrics 与 0-DIFF 基线一致。
+  - 对比上一 best 370.887s：**-6.3s**；对比 gated SE-pruned 375.743s：**-11.2s（约 3.0%）**；
+    对比归档 CPU 1366.82s：**3.75×**（fresh 1440.94s：**3.95×**）。
+  - 说明：同一 `97a669f` 先前一次跑了 377.842s（主机波动）；本轮 364.558s 表明 SE spliced
+    覆盖恢复（+11.76M hits）确实开始转化为 wall 收益，但单次仍有 ±5–10s 主机波动，后续应
+    用 2–3 次取中位数。
+- 最终二进制 PRJNA 全量复测：`SRR628584/582/589` = **26.376 / 35.364 / 50.734s**，SJ/Gene/Log
+  与 CPU 基线一致；canonical BAM L2 正在最终复核（此前 `9583879` 输出已 BAM L2 PASS）。
