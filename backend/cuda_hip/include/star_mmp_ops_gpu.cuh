@@ -1732,7 +1732,15 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
     ReadSeedSummary& sum,
     const SeedSearchParams& params)
 {
-    if ((params.cert_flags & 16U) != 0U) { sum.fast_ok = 0U; sum.fast_pad = 0U; return; } // small-genome safe gate
+    {
+        const bool gb_is_se = (l_m0 >= l_read);
+        const bool gb_pe_run = ((params.cert_flags & 32U) != 0U);
+        // PE-run merged queries are SE-shaped; do not certify them with the
+        // SE fast path when the run is paired (merged-length bounds differ).
+        const bool gb_short_safe = gb_is_se ? (gb_pe_run || l_read < 150U)
+                                             : (gb_pe_run && l_read < 301U);
+        if ((params.cert_flags & 16U) != 0U || gb_short_safe) { sum.fast_ok = 0U; sum.fast_pad = 0U; return; }
+    } // small-genome / short-read safe gate (PE <150bp or SE <150bp)
     if (sum.overflow != 0U || sum.n_p == 0U || sum.n_p > 64U) { sum.fast_pad = 1U; return; }
     const gb_u32 rt_sjdb_ov_min = (params.align_sjdb_overhang_min > 0U) ? params.align_sjdb_overhang_min : 3U;
     const gb_u64 rt_intron_max  = (params.align_intron_max > 0U) ? gb_u64(params.align_intron_max) : 655360ULL;

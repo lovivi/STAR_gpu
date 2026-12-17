@@ -16,6 +16,7 @@ Optimizations (all 100.000% mathematically 0-DIFF):
   7. Optional GPUBIO_SKIP_FREEGEN=1 in STAR.cpp.
 """
 import sys
+import re
 from pathlib import Path
 
 def patch_stitch_header(src_dir: Path):
@@ -24,12 +25,14 @@ def patch_stitch_header(src_dir: Path):
     if not hdr.exists():
         return
     h = hdr.read_text()
-    a = "Transcript trA, \\"
-    b = "const Transcript &trAIn, \\"
-    if a in h:
-        h = h.replace(a, b, 1)
-        hdr.write_text(h)
-        print(f"[OK] Patched {hdr} to const Transcript& signature")
+    h = h.replace("void stitchWindowAligns(uint iA, uint nA, int Score, bool WAincl[], uint tR2, uint tG2, Transcript trA, \\",
+                  "void stitchWindowAligns(uint iA, uint nA, int Score, bool WAincl[], uint tR2, uint tG2, const Transcript &trAIn, \\", 1)
+    h = re.sub(r"\nvoid stitchWindowAligns_safe\(.*?\);\n", "\n", h, flags=re.S).rstrip() + "\n"
+    h += ("\nvoid stitchWindowAligns_safe(uint iA, uint nA, int Score, bool WAincl[], uint tR2, uint tG2, Transcript trA, \\\n"
+          "                        uint Lread, uiWA* WA, char* R, Genome &mapGen, \\\n"
+          "                        Parameters& P, Transcript** wTr, uint* nWinTr, ReadAlign *RA);\n")
+    hdr.write_text(h)
+    print(f"[OK] Patched {hdr} to const Transcript& + safe signature")
 
 
 def patch_stitch_window_aligns(src_dir: Path):
@@ -1725,10 +1728,10 @@ extern "C" int gpubio_get_gpu_score_lb() {
 
     entry_anchor = "    if (iA>=nA && tR2==0) return; //no aligns in the transcript"
     entry_code = r'''    if (iA == 0 && tR2 == 0) {
-        tl_sw_use_memo = (!gb_env_disable_sw_memo && (mapGen.nGenome >= 500000000ULL || RA->readLength[0] > 100U)) && (nA >= 8 && trAIn.nExons == 0);
-        tl_sw_use_dom  = (!gb_env_disable_sw_dom && (mapGen.nGenome >= 500000000ULL || RA->readLength[0] > 100U)) && (nA >= 24 && trAIn.nExons == 0 && !P.var.yes && P.outFilterBySJoutStage != 2); // Strike 169F: dom_cut=0.007% on nA<24
-        tl_sw_use_fail = (!gb_env_disable_sw_fail && (mapGen.nGenome >= 500000000ULL || RA->readLength[0] > 100U)) && (nA >= 4 && trAIn.nExons == 0);
-        tl_sw_use_edge = (!gb_env_disable_sw_edge && (mapGen.nGenome >= 500000000ULL || RA->readLength[0] > 100U)) && (nA >= 4 && trAIn.nExons == 0 && Lread < 65535u && nA < 65535u);
+        tl_sw_use_memo = (!gb_env_disable_sw_memo && (RA->readLength[0] >= 150U)) && (nA >= 8 && trAIn.nExons == 0);
+        tl_sw_use_dom  = (!gb_env_disable_sw_dom && (RA->readLength[0] >= 150U)) && (nA >= 24 && trAIn.nExons == 0 && !P.var.yes && P.outFilterBySJoutStage != 2); // Strike 169F: dom_cut=0.007% on nA<24
+        tl_sw_use_fail = (!gb_env_disable_sw_fail && (RA->readLength[0] >= 150U)) && (nA >= 4 && trAIn.nExons == 0);
+        tl_sw_use_edge = (!gb_env_disable_sw_edge && (RA->readLength[0] >= 150U)) && (nA >= 4 && trAIn.nExons == 0 && Lread < 65535u && nA < 65535u);
         if (tl_sw_use_memo) {
             if (++tl_sw_gen == 0) {
                 for (uint32_t k = 0; k < kSwMemoSize; ++k) tl_sw_memo[k].gen = 0;
@@ -1756,7 +1759,7 @@ extern "C" int gpubio_get_gpu_score_lb() {
         bool isPE = (P.readNmates == 2 && Lread > RA->readLength[0]);
         tl_sw_left_mate_len  = isPE ? ((trAIn.roStr == 0) ? RA->readLength[0] : RA->readLength[1]) : Lread;
         tl_sw_right_mate_len = isPE ? ((trAIn.roStr == 0) ? RA->readLength[1] : RA->readLength[0]) : 0;
-        tl_sw_can_bb = (!gb_env_disable_sw_bb && (mapGen.nGenome >= 500000000ULL || RA->readLength[0] > 100U)) && (!P.var.yes && RA->trBest != nullptr);
+        tl_sw_can_bb = (!gb_env_disable_sw_bb && (RA->readLength[0] >= 150U)) && (!P.var.yes && RA->trBest != nullptr);
         tl_sw_min_score = -1000000000;
         tl_sw_win_floor = -1000000000;
         tl_sw_mra_pe_min = -1000000000;
@@ -1865,7 +1868,7 @@ extern "C" int gpubio_get_gpu_score_lb() {
         tl_sw_rem_sj_bonus[nCap] = 0;
         tl_sw_last_left_idx = lastLeft;
         tl_sw_last_right_idx = lastRight;
-        if (!gb_env_disable_sw_fac && (mapGen.nGenome >= 500000000ULL || RA->readLength[0] > 100U) && isPE && nA >= 4 && P.pCh.multimapNmax == 0 && P.outFilterMultimapScoreRange <= 1 && sw_try_factorized_pe(nA, trAIn, Lread, WA, R, mapGen, P, wTr, nWinTr, RA)) {
+        if (!gb_env_disable_sw_fac && (RA->readLength[0] >= 150U) && isPE && nA >= 4 && P.pCh.multimapNmax == 0 && P.outFilterMultimapScoreRange <= 1 && sw_try_factorized_pe(nA, trAIn, Lread, WA, R, mapGen, P, wTr, nWinTr, RA)) {
             return;
         }
         if (tl_sw_use_memo && ++tl_sw_gen == 0) {
@@ -2123,8 +2126,12 @@ extern "C" int gpubio_get_gpu_score_lb() {
         assert excl_anchor in sw, "excl_anchor not found in stitchWindowAligns.cpp"
         sw = sw.replace(excl_anchor, excl_new, 1)
 
+    safe_p = Path(__file__).with_name("stitchWindowAligns_safe.cpp.in")
+    safe_src = safe_p.read_text()
+    if "void stitchWindowAligns_safe(" not in sw:
+        sw += "\n// Vanilla exact implementation for short reads (<150bp) safe fallback.\n" + safe_src
     sw_p.write_text(sw)
-    print(f"[OK] Patched {sw_p} with Strike 6E (tight DP remSj + gLenPen + intron/mateGap qreject + live B&B + 64K memo)")
+    print(f"[OK] Patched {sw_p} with Strike 6E (tight DP remSj + gLenPen + intron/mateGap qreject + live B&B + 64K memo) + short-read safe swa")
 
 def patch_stitch_pieces(src_dir: Path):
     sp_p = src_dir / "ReadAlign_stitchPieces.cpp"
@@ -2655,7 +2662,7 @@ extern "C" void gpubio_set_preresolved_sa(const uint64_t* ptr) {
     # Strike 57C + 59B + 68C: Exact 0-DIFF nWA>=2 Position-Wise Envelope Kadane window pre-filter (PE AND mRA SE!)
     old_single_diag_end = "                winMateSingleDiag = (uint8)((okM[0] ? 1U : 0U) | (okM[1] ? 2U : 0U));"
     new_single_diag_end = r'''                winMateSingleDiag = (uint8)((okM[0] ? 1U : 0U) | (okM[1] ? 2U : 0U));
-                if (!gb_env_disable_win_prune && (mapGen.nGenome >= 500000000ULL || readLength[0] > 100U) && (((readNmates == 2 && chimImpNow && winMinKeepScore > 0) || (readNmates == 1 && P.pCh.segmentMin > 0 && trBest->maxScore >= (intScore)P.pCh.segmentMin)) && nwa <= 256U && !P.var.yes && P.outFilterBySJoutStage != 2 &&
+                if (!gb_env_disable_win_prune && (readLength[0] >= 150U) && (((readNmates == 2 && chimImpNow && winMinKeepScore > 0) || (readNmates == 1 && P.pCh.segmentMin > 0 && trBest->maxScore >= (intScore)P.pCh.segmentMin)) && nwa <= 256U && !P.var.yes && P.outFilterBySJoutStage != 2 &&
                     !P.alignEndsType.ext[0][0] && !P.alignEndsType.ext[0][1] &&
                     !P.alignEndsType.ext[1][0] && !P.alignEndsType.ext[1][1])) {
                     const char* RseqK = R[trA.roStr == 0 ? 0 : 2];
@@ -2831,13 +2838,85 @@ extern "C" void gpubio_set_preresolved_sa(const uint64_t* ptr) {
             }'''
         sp = sp.replace(old_call, fast_nwa1, 1)
     a = "    bool useTwoPassPE = (readNmates == 2 && nW > 1 && nW <= kMaxWinLocalBuf);"
-    b = "    bool useTwoPassPE = (mapGen.nGenome >= 500000000ULL || readLength[0] > 100U) && (readNmates == 2 && nW > 1 && nW <= kMaxWinLocalBuf);"
+    b = "    bool useTwoPassPE = (readLength[0] >= 150U) && (readNmates == 2 && nW > 1 && nW <= kMaxWinLocalBuf);"
     if a in sp: sp = sp.replace(a, b, 1)
     a = "    bool useWinOrder = (nW > 1 && nW <= kMaxWinLocalBuf);"
-    b = "    bool useWinOrder = (mapGen.nGenome >= 500000000ULL || readLength[0] > 100U) && (nW > 1 && nW <= kMaxWinLocalBuf);"
+    b = "    bool useWinOrder = (readLength[0] >= 150U) && (nW > 1 && nW <= kMaxWinLocalBuf);"
     if a in sp: sp = sp.replace(a, b, 1)
+    if "gb_stitch_dispatch" not in sp:
+        helper = """
+static inline void gb_stitch_dispatch(uint iA, uint nA, int Score, bool WAincl[], uint tR2, uint tG2,
+                                     const Transcript& trA, uint Lread, uiWA* WA, char* R, Genome& mapGen,
+                                     Parameters& P, Transcript** wTr, uint* nWinTr, ReadAlign* RA, uint readLen0) {
+    if (readLen0 < 150U) {
+        stitchWindowAligns_safe(iA, nA, Score, WAincl, tR2, tG2, trA, Lread, WA, R, mapGen, P, wTr, nWinTr, RA);
+    } else {
+        stitchWindowAligns(iA, nA, Score, WAincl, tR2, tG2, trA, Lread, WA, R, mapGen, P, wTr, nWinTr, RA);
+    }
+}
+"""
+        sp = sp.replace('#include "stitchWindowAligns.h"', '#include "stitchWindowAligns.h"\n' + helper, 1)
+        call = "stitchWindowAligns(0, nWA[iW], 0, WAincl, 0, 0, trA, Lread, WA[iW], R[trA.roStr==0 ? 0:2], mapGen, P, trAll[iW1], nWinTr+iW1, this)"
+        disp = "gb_stitch_dispatch(0, nWA[iW], 0, WAincl, 0, 0, trA, Lread, WA[iW], R[trA.roStr==0 ? 0:2], mapGen, P, trAll[iW1], nWinTr+iW1, this, ((readLength[0] < 150U && (P.pCh.segmentMin > 0 || P.peOverlap.yes)) || (P.readNmates == 2 && readNmates == 1)) ? 0U : 150U)"
+        assert call in sp, "stitch call not found for dispatch"
+        sp = sp.replace(call, disp)
+        # short-read nWA==1 fast path kept as-is (validated by candidate subset)
+        # short-read nWA==1 prune kept as-is
+        # short-read coalescing kept as-is
+    if "gb_safe_stitch" not in sp:
+        sp = sp.replace("if (nWA[iW] == 1 && !P.var.yes && P.outFilterBySJoutStage != 2) {",
+                        "if (nWA[iW] == 1 && readLength[0] >= 150U && !(P.readNmates == 2 && readNmates == 1) && !P.var.yes && P.outFilterBySJoutStage != 2) {")
+        sp = sp.replace("if (nWA[iW] == 1 && winMinKeepScore > 0 && !P.var.yes && P.outFilterBySJoutStage != 2) {",
+                        "if (nWA[iW] == 1 && readLength[0] >= 150U && !(P.readNmates == 2 && readNmates == 1) && winMinKeepScore > 0 && !P.var.yes && P.outFilterBySJoutStage != 2) {")
+        sp = sp.replace("if (nWA[iW] >= 2 && !P.var.yes && P.outFilterBySJoutStage != 2) {",
+                        "if (nWA[iW] >= 2 && readLength[0] >= 150U && !(P.readNmates == 2 && readNmates == 1) && !P.var.yes && P.outFilterBySJoutStage != 2) {")
+        sp = sp.replace("static inline void gb_stitch_dispatch", "// gb_safe_stitch: short reads and PE-merged SE queries use vanilla stitchWindowAligns_safe\nstatic inline void gb_stitch_dispatch", 1)
     sp_p.write_text(sp)
-    print(f"[OK] Patched {sp_p} with Strike 6E (nWA==1 inline fast-path)")
+    print(f"[OK] Patched {sp_p} with Strike 6E (nWA==1 inline fast-path) + short-read/merged safe dispatch")
+
+def patch_bam_unsorted_buffer_guard(src_dir: Path):
+    """Fix rare heap overflow when a chimeric/multi BAM record is appended to an
+    almost-full unsorted BAMoutput buffer.  The legacy check only used bamSize2,
+    while some callers (e.g. ChimericAlign::chimericBAMoutput for the 2nd mate)
+    pass bamSize2=0; a single record could then copy past bamArray (ASAN-diagnosed
+    on full PRJNA182344 with the 2 MB CPU-path buffer)."""
+    bam_p = src_dir / "BAMoutput.cpp"
+    if not bam_p.exists():
+        return
+    bam = bam_p.read_text()
+    old = """    if (binBytes1 + bamSize2 > bamArraySize) {
+        if (g_threadChunks.threadBool) pthread_mutex_lock(&g_threadChunks.mutexOutSAM);
+        bgzf_write(bgzfBAM, bamArray, binBytes1);
+        if (g_threadChunks.threadBool) pthread_mutex_unlock(&g_threadChunks.mutexOutSAM);
+        binBytes1 = 0;
+    }
+
+    memcpy(bamArray + binBytes1, bamIn, bamSize);
+    binBytes1 += bamSize;
+"""
+    new = """    if (binBytes1 + (bamSize > bamSize2 ? bamSize : bamSize2) > bamArraySize) {
+        if (g_threadChunks.threadBool) pthread_mutex_lock(&g_threadChunks.mutexOutSAM);
+        if (binBytes1 > 0) bgzf_write(bgzfBAM, bamArray, binBytes1);
+        if (g_threadChunks.threadBool) pthread_mutex_unlock(&g_threadChunks.mutexOutSAM);
+        binBytes1 = 0;
+        if (bamSize > bamArraySize) { // single record larger than staging buffer: write directly
+            if (g_threadChunks.threadBool) pthread_mutex_lock(&g_threadChunks.mutexOutSAM);
+            bgzf_write(bgzfBAM, bamIn, bamSize);
+            if (g_threadChunks.threadBool) pthread_mutex_unlock(&g_threadChunks.mutexOutSAM);
+            return;
+        }
+    }
+
+    memcpy(bamArray + binBytes1, bamIn, bamSize);
+    binBytes1 += bamSize;
+"""
+    if old in bam:
+        bam = bam.replace(old, new, 1)
+        bam_p.write_text(bam)
+        print(f"[OK] Patched {bam_p} unsorted BAM buffer guard")
+    elif "single record larger than staging buffer" not in bam:
+        print("[WARN] unsorted BAM buffer guard pattern not found in BAMoutput.cpp")
+
 
 def patch_star_freegen(src_dir: Path):
     st_p = src_dir / "STAR.cpp"
@@ -5278,6 +5357,7 @@ def main():
     patch_extend_align(src_dir)
     patch_assign_align_to_window(src_dir)
     patch_direct_gz_and_quant_bgzf(src_dir)
+    patch_bam_unsorted_buffer_guard(src_dir)
     patch_quant_transcriptome_fast(src_dir)
     patch_transcriptome_quant_align(src_dir)
 

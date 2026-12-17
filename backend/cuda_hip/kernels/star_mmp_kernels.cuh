@@ -1031,7 +1031,8 @@ void star_mmp_certify_multimap_warp_kernel(
         gb_u32 l_m0     = l_packed >> 16U;
         if (mm_loci == nullptr || mm_counter == nullptr || max_mm_loci < 20U ||
             sum.overflow != 0U || sum.n_p == 0U || sum.n_p > 64U || sum.fast_ok != 0U ||
-            l_m0 == 0U || l_m0 >= l_read || l_read <= l_m0 + 1U) {
+            l_m0 == 0U || l_m0 >= l_read || l_read <= l_m0 + 1U ||
+            ((params.cert_flags & 32U) != 0U && l_read < 301U)) {
             s_bail = 1U;
         } else {
             gb_u32 l_m1 = l_read - l_m0 - 1U;
@@ -2739,6 +2740,10 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
         gb_u32 l_m0           = l_packed >> 16U;
         if (l_m0 == 0U || l_m0 > l_read) l_m0 = l_read;
         const bool is_se      = (l_m0 >= l_read);
+        const bool gb_pe_run  = ((params.cert_flags & 32U) != 0U);
+        const bool gb_short_safe = is_se ? (gb_pe_run || l_read < 150U)
+                                          : (gb_pe_run && l_read < 301U);
+        if (gb_short_safe) { __syncthreads(); continue; }
         bool valid_read = (sum.fast_ok == 0U && sum.overflow == 0U && sum.n_p > 0U && sum.n_p <= 64U) &&
                           (is_se ? (l_read >= 16U) : (l_read > l_m0 + 1U && l_m0 >= 16U && (l_read - l_m0 - 1U) >= 16U));
         if (!valid_read) { __syncthreads(); continue; }
@@ -4458,7 +4463,8 @@ GPUBIO_GLOBAL void star_mmp_certify_se_multimap_warp_kernel(
         ReadSeedSummary sum = summaries[r_idx];
         gb_u32 l_read = read_lengths[r_idx] & 0xFFFFU;
         if (mm_loci == nullptr || mm_counter == nullptr || max_mm_loci < 20U ||
-            sum.overflow != 0U || sum.n_p == 0U || sum.n_p > 64U || sum.fast_ok != 0U || l_read < 16U || l_read > 511U) {
+            sum.overflow != 0U || sum.n_p == 0U || sum.n_p > 64U || sum.fast_ok != 0U || l_read < 16U || l_read > 511U ||
+            ((params.cert_flags & 32U) != 0U) || l_read < 150U) {
             s_bail = 1U;
         } else {
             s_l_read = l_read;
