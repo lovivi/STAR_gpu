@@ -2882,7 +2882,7 @@ static inline void gb_stitch_dispatch(uint iA, uint nA, int Score, bool WAincl[]
             }();
             static const bool gb_win_bound_debug = (std::getenv("GPUBIO_WIN_BOUND_DEBUG") != nullptr);
             static std::atomic<uint64_t> gb_win_bound_skips{0};
-            if (gb_win_bound_enabled && nWA[iW] == 1 && P.readNmates == 1 && readNmates == 1 &&
+            if (gb_win_bound_enabled && (gb_win_bound_ab_mode == 0 || gb_wb_ab_on) && nWA[iW] == 1 && P.readNmates == 1 && readNmates == 1 &&
                 P.pSolo.type != 0 &&
                 readLength[0] >= 150U && !P.var.yes && P.outFilterBySJoutStage != 2 &&
                 P.pCh.segmentMin == 0 && P.scoreGenomicLengthLog2scale <= 0 &&
@@ -2925,6 +2925,37 @@ static inline void gb_stitch_dispatch(uint iA, uint nA, int Score, bool WAincl[]
             }
 '''
         sp = sp.replace(bound_anchor, bound_anchor + bound_code, 1)
+    if "g_wb_ab_ns" not in sp:
+        inc_anchor = "#include <cstdio>"
+        assert inc_anchor in sp, "cstdio include anchor not found"
+        wb_defs = r'''
+static std::atomic<unsigned long long> g_wb_ab_ns[2], g_wb_ab_cnt[2];
+extern "C" unsigned long long gpubio_win_bound_ab_ns(int g) { return g_wb_ab_ns[g].load(std::memory_order_relaxed); }
+extern "C" unsigned long long gpubio_win_bound_ab_cnt(int g) { return g_wb_ab_cnt[g].load(std::memory_order_relaxed); }
+struct GbWinBoundAbTimer {
+    bool on; int g; std::chrono::steady_clock::time_point t0;
+    GbWinBoundAbTimer(bool o, int gg) : on(o), g(gg), t0(o ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{}) {}
+    ~GbWinBoundAbTimer() {
+        if (!on) return;
+        auto dt = std::chrono::steady_clock::now() - t0;
+        g_wb_ab_ns[g].fetch_add((unsigned long long)std::chrono::duration_cast<std::chrono::nanoseconds>(dt).count(), std::memory_order_relaxed);
+        g_wb_ab_cnt[g].fetch_add(1ULL, std::memory_order_relaxed);
+    }
+};
+'''
+        sp = sp.replace(inc_anchor, inc_anchor + wb_defs, 1)
+    if "gb_wb_ab_timer" not in sp:
+        start_anchor = "    static const bool st_diag = g_st_diag_init();"
+        assert sp.count(start_anchor) == 1, "st_diag anchor not found"
+        wb_init = r'''
+    static const int gb_win_bound_ab_mode = []() {
+        const char* e = std::getenv("GPUBIO_WIN_BOUND_AB");
+        return (e != nullptr && e[0] != '\0') ? std::atoi(e) : 0;
+    }();
+    const bool gb_wb_ab_on = (gb_win_bound_ab_mode != 0) && ((gb_win_bound_ab_mode == 2) ? ((iReadAll & 1ULL) != 0ULL) : ((iReadAll & 1ULL) == 0ULL));
+    GbWinBoundAbTimer gb_wb_ab_timer(gb_win_bound_ab_mode != 0, gb_wb_ab_on ? 0 : 1);
+'''
+        sp = sp.replace(start_anchor, start_anchor + "\n" + wb_init, 1)
     if os.getenv("GPUBIO_BUILD_STITCH_PHASES") == "1":
         timer = '''#include <atomic>
 #include <chrono>

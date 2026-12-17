@@ -116,6 +116,14 @@ def patch(path: Path) -> None:
         new_end = "            uint32_t r_end = std::min<uint32_t>(N, r_beg + g_consume_chunk);"
         assert old_end in src, "consume chunk end anchor not found"
         src = src.replace(old_end, new_end, 1)
+    if "gpubio_win_bound_ab_ns" not in src:
+        src = ("extern \"C\" unsigned long long gpubio_win_bound_ab_ns(int);\n"
+               "extern \"C\" unsigned long long gpubio_win_bound_ab_cnt(int);\n") + src
+        mt_anchor = '<< "ms seqCat=" << smp_ms(smp_t_flush1, smp_t_cat1)'
+        assert mt_anchor in src, "MetalTimer seqCat anchor not found"
+        mt_add = ('\n                     << " wb_ab0=" << (gpubio_win_bound_ab_ns(0)*1e-6) << "/" << gpubio_win_bound_ab_cnt(0)'
+                  '\n                     << " wb_ab1=" << (gpubio_win_bound_ab_ns(1)*1e-6) << "/" << gpubio_win_bound_ab_cnt(1)')
+        src = src.replace(mt_anchor, mt_anchor + mt_add, 1)
     if "diag_fb_fp_cls_cnt" in src:
         print(f"[solo_diag] already patched {path}")
         return
