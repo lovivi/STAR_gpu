@@ -451,3 +451,15 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
   `391k_R2` 与 `cohort_2.17M_R1/R2`；待用户提供/同步。
 - CPU vs NVIDIA Parabricks 对照：旧的 PRJNA/3B 3-way 日志已存在可复用，待确认是否需要
   用 `fe24e72` 重跑；TAIR/HCC 尚未做 Parabricks 对照。
+
+### 7.4 追加回归与 NVIDIA Parabricks 对照记录
+- `PRJNA182344` 500k 临床配置回归（`/path/to/scratch/tmp_diag_0diff/R1.fq,R2.fq`，最终二进制）：**8.180s**，
+  SJ/ReadsPerGene/Log metrics 与 BAM L2 对 vanilla CPU **0-DIFF PASS**（`realdata_validation/regress_prjna500k/`）。
+- 已跑过的 NVIDIA Parabricks 4.7.1 对照（旧 3-way 日志，可直接复用）：
+  - Full 3B `SRR31868843`：旧 3-way 记录 ours 1283.759s、vanilla CPU 1366.816s、
+    Parabricks 2459.816s（1 GPU，`rna_fq2bam --soloType Droplet`）；本轮 final GPU 实测
+    **378.610s**，CPU 基线 1366.816s，故 final 相对旧 PB **6.5×**、相对 CPU **3.61×**。
+  - PRJNA182344 旧 3-way（简单配置、PB 使用的 v50 索引）：ours 19.111/23.855/39.573s、
+    CPU-avx2 96.074/126.193/174.335s、Parabricks 265.876/292.372/280.148s；
+    注意最终严格 L2 用的是临床配置 + `grch38/idx`，与旧 PB 配置/索引不同，不能直接做同配置
+    加速比；如需同配置 PB 对照需另跑 PB。TAIR/HCC 尚无 PB 运行（TAIR 未建 PB index；HCC 文件缺失）。
