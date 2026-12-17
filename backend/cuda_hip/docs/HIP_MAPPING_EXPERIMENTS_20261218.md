@@ -132,6 +132,12 @@ Production GPU fallback path: 201112 stitchPieces calls (527 early returns), pre
 
 `hip_iter_2346/single15/test3` passed vanilla Solo/SJ/non-timing statistics. `single15/replay_scores2.log`: 4125896 single-candidate non-SJ windows, zero mismatches across maxScore, rStart, gStart, rLength, gLength, nMatch, nMM, nExons, roStr, roStart, iFrag, Str, nUnique and nWinTr; zero roStr/read-length mismatches. Wall 5.26 s includes loading the 3.1 GB genome, 500k reads and 4.1M records; not a production timing. Scope is default Local, revertStrand=false, single-candidate non-SJ windows; multi-candidate, spliced windows and production integration remain open.
 
+## Same-diagonal multi-candidate window scoring replay (offline, NVIDIA)
+
+`dump_star_multi_scores.py` dumps same-diagonal, same-fragment, non-SJ multi-candidate windows with all candidates and the first transcript; `replay_star_multi_scores.cu` uses `star_window_score_common.cuh` to coalesce seeds with gap-match/mismatch scoring and search contiguous candidate subsequences. It enforces STAR's stitch mismatch limit (nMM <= outFilterMismatchNmaxTotal = 10) before extension. Without that limit, 1019 windows produced higher scores than vanilla; adding it removed all score differences.
+
+`hip_iter_2346/multi16/test` passed vanilla Solo/SJ/non-timing statistics. `multi16/replay_multi9.log`: 101433 windows, 0 mismatches in maxScore, rStart, gStart, rLength, gLength, nMatch, nMM, nExons, roStr, roStart, iFrag and Str; 0 roStr/read-length mismatches. Remaining differences: nUnique 14743 and expected multi-transcript windows 814 (nWinTr not reproduced). nUnique depends on STAR's recursive inclusion order for overlapping seeds; it is not yet matched. Scope is same-diagonal non-SJ windows; cross-diagonal, SJ windows and production integration remain open. Wall 3.8 s includes genome/read loading and host comparison, not a production timing.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
