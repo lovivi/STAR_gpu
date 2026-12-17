@@ -127,6 +127,11 @@ def patch(path: Path) -> None:
         raise SystemExit("apply_solo_diag: FastDiag print tail anchor not found")
     insert_at = print_block_end + len('<< "\\n" << flush;\n')
     src = src[:insert_at] + PRINT_ADD + src[insert_at:]
+    # The upstream diagnostic strings predate configurable workers and the
+    # combined window-capacity / work-budget rejection in rescue phase 2a.
+    src = src.replace('CpuThreadMs(10T sum)', 'CpuThreadMs(" << nWorkers << "T sum)')
+    src = src.replace('20(nu64)=', '20(window_cap_or_budget)=')
+    src = src.replace('21(2a_c2)=', '21(diag_limit_2a_or_2b)=')
     path.write_text(src, encoding="utf-8")
     print(f"[solo_diag] patched {path}")
 
