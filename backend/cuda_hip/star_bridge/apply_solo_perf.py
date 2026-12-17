@@ -525,26 +525,60 @@ BARCODE_FAST_ATTEMPT = r"""
                 gb_bc_fast::conv_exact(bseq + umiOff, uint32_t(umiL), umiB1)) {
                 const auto* t = gb_bc_fast::get_wl_hash(pSolo.cbWL);
                 const int64_t cbI = gb_bc_fast::wl_lookup(t, cbB);
+                int32_t mval = -1;
                 if (cbI >= 0) {
-                    // Quality histogram: statsOutput only consumes total count and q>=base+30.
-                    const uint64_t qhi = gb_bc_fast::q30_count(bqual + cbOff, uint32_t(cbL), qthr) +
-                                         gb_bc_fast::q30_count(bqual + umiOff, uint32_t(umiL), qthr);
-                    const uint64_t qtot = cbL + umiL;
-                    qualHist[0] += (qtot - qhi);
-                    qualHist[static_cast<uint32_t>(qthr)] += qhi;
                     cbMatchInd.clear();
                     cbMatchInd.push_back(static_cast<uint64_t>(cbI));
                     cbMatchString = to_string(cbMatchInd[0]);
-                    cbMatch = 0;
-                    umiB = umiB1;
-                    if (umiB == homoPolymer[0] || umiB == homoPolymer[1] ||
-                        umiB == homoPolymer[2] || umiB == homoPolymer[3]) {
-                        umiCheck = -24;
-                        cbMatch = -24; cbMatchString = ""; cbMatchInd.clear();
+                    mval = 0;
+                } else if (pSolo.CBmatchWL.mm1) {
+                    // Raw 1MM CB search over the same hash table instead of 48 sorted-array binary searches.
+                    cbMatchInd.clear();
+                    cbMatchString.clear();
+                    uint32_t nMatch = 0U;
+                    for (uint32_t ii = 0U; ii < uint32_t(cbL); ++ii) {
+                        for (uint32_t jj = 1U; jj < 4U; ++jj) {
+                            const uint64_t nb = cbB ^ (uint64_t(jj) << (ii * 2U));
+                            const int64_t mi = gb_bc_fast::wl_lookup(t, nb);
+                            if (mi >= 0) {
+                                cbMatchInd.push_back(static_cast<uint64_t>(mi));
+                                ++nMatch;
+                                cbMatchString.push_back(' ');
+                                cbMatchString += std::to_string(mi);
+                                cbMatchString.push_back(' ');
+                                cbMatchString.push_back(bqual[cbOff + cbL - 1U - ii]);
+                            }
+                        }
                     }
-                    addStats(cbMatch);
-                    return;
+                    if (nMatch == 0U) {
+                        cbMatchString.clear(); cbMatchInd.clear(); mval = -1;
+                    } else if (nMatch == 1U) {
+                        cbMatchString = std::to_string(cbMatchInd[0]); mval = 1;
+                    } else if (!pSolo.CBmatchWL.mm1_multi) {
+                        cbMatchString.clear(); cbMatchInd.clear(); mval = -3;
+                    } else {
+                        mval = static_cast<int32_t>(nMatch);
+                    }
+                } else {
+                    cbMatchInd.clear();
+                    cbMatchString.clear();
+                    mval = -1;
                 }
+                // Quality histogram: statsOutput only consumes total count and q>=base+30.
+                const uint64_t qhi = gb_bc_fast::q30_count(bqual + cbOff, uint32_t(cbL), qthr) +
+                                     gb_bc_fast::q30_count(bqual + umiOff, uint32_t(umiL), qthr);
+                const uint64_t qtot = cbL + umiL;
+                qualHist[0] += (qtot - qhi);
+                qualHist[static_cast<uint32_t>(qthr)] += qhi;
+                cbMatch = mval;
+                umiB = umiB1;
+                if (umiB == homoPolymer[0] || umiB == homoPolymer[1] ||
+                    umiB == homoPolymer[2] || umiB == homoPolymer[3]) {
+                    umiCheck = -24;
+                    cbMatch = -24; cbMatchString.clear(); cbMatchInd.clear();
+                }
+                addStats(cbMatch);
+                return;
             }
         }
     }
