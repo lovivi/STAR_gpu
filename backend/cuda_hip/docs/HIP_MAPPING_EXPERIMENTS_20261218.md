@@ -126,6 +126,12 @@ Build with `GPUBIO_BUILD_STITCH_PHASES=1` and run with `GPUBIO_SKIP_FREEGEN` uns
 
 Production GPU fallback path: 201112 stitchPieces calls (527 early returns), prep 2478.202 ms and after 3998.076 ms thread-sum. Prep is 38.3% and the following window stitching/extension/scoring is 61.7% of the measured fallback stitch work. This is close to the all-read vanilla split (35.5%/64.5%) and confirms that window preprocessing alone is not sufficient; GPU window-level extension/scoring remains the larger target.
 
+## Single-candidate window scoring replay (offline, NVIDIA)
+
+`dump_star_single_scores.py` instruments a fresh vanilla copy to record single-candidate non-SJ windows (read/window IDs, seven candidate fields, first-transcript fields and read name). `replay_star_single_scores.cu` recomputes STAR's inline nWA==1 extension/score path on the GPU using the real cDNA FASTQ and the index `Genome` bytes; expected transcript fields stay host-side. The host builds the genomic-length penalty table with libm `log2`/`ceil`, because device `log2` rounded powers of two differently and initially produced 26138 maxScore mismatches (+1).
+
+`hip_iter_2346/single15/test3` passed vanilla Solo/SJ/non-timing statistics. `single15/replay_scores2.log`: 4125896 single-candidate non-SJ windows, zero mismatches across maxScore, rStart, gStart, rLength, gLength, nMatch, nMM, nExons, roStr, roStart, iFrag, Str, nUnique and nWinTr; zero roStr/read-length mismatches. Wall 5.26 s includes loading the 3.1 GB genome, 500k reads and 4.1M records; not a production timing. Scope is default Local, revertStrand=false, single-candidate non-SJ windows; multi-candidate, spliced windows and production integration remain open.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
