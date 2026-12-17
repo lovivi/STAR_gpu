@@ -222,6 +222,10 @@ With the default `STAR_cuda_solo_0diff` (single-candidate score-bound prune enab
 
 Current default `STAR_cuda_solo_0diff` rerun of all three PRJNA182344 clinical samples: SRR628584 wall 26.409 s, SRR628582 34.747 s, SRR628589 52.089 s. SJ.out.tab, ReadsPerGene.out.tab and non-timing Log.final.out metrics are 0-DIFF against `final_33087e2_prjna`; BAM L2 is 0 canonical diffs for all three (10,505,033 / 14,192,011 / 17,848,203 QNAMEs). These are PE paths, unaffected by the STARsolo-SE-only prune; results confirm no regression.
 
+## Current yeast/mouse regression and stale yeast reference
+
+Current default binary on yeast SRR30570751 matches `std_cpu_vanilla`: SJ, GeneCounts, non-timing Log and BAM L2 all 0-DIFF (11,568,263 QNAMEs); wall 42.049 s, fast hits 0 (small-genome gate). Mouse DRR091092 also matches `std_cpu_vanilla`: SJ, GeneCounts, non-timing Log and BAM L2 all 0-DIFF (10,592,188 QNAMEs); wall 29.540 s, fast hits 0 (short-PE gate). Note: the older `yeast_SRR30570751/std_gpu` artifact is stale and differs from vanilla CPU; the current `final_winbound_yeast` run is the valid reference.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
