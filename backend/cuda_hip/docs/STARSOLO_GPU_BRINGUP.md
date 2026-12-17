@@ -612,3 +612,12 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
   wall **343.331s**（mapRun **329.980s**，quants 8.753s）。
 - 累计 host fast-path：364.558s（97a669f）→ **343.331s**（-21.2s，约 5.8%）；
   CPU 1366.82s = **3.98×**，fresh 1440.94s = **4.20×**；hits 179,513,944（59.70%）。
+
+### 7.13 Host fast-path：1MM/no-match CB 走白名单哈希
+- `getCBandUMI` 原始指针快路径扩展：exact 未命中时，1MM CB 搜索也用开放寻址哈希
+  替代 48 次排序数组二分；保留匹配顺序/质量串、`cbMatch`(-1/-3/>1)、qualHist 与
+  UMI homopolymer 语义；CB/UMI 含 N 时回退原实现。
+- 验证：500k PASS（7.961s，Summary/Features/Barcodes/matrices/UMIperCellSorted/SJ/Log 全一致）；
+  full 3B Solo/SJ/Log 0-DIFF，wall **339.435s**（mapRun **326.236s**，quants 8.606s）。
+- 累计 host fast-path：364.558s（97a669f）→ **339.435s**（-25.1s，约 6.9%）；
+  CPU 1366.82s = **4.03×**，fresh 1440.94s = **4.24×**；hits 179,513,944（59.70%）。
