@@ -585,3 +585,11 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
     - 对比归档 CPU 1366.82s：**3.95×**；fresh CPU 1440.94s：**4.16×**。
 - 说明：host fast-path 去物化/哈希/Q30/缓冲输出累计把 full 3B 从 364.6s 压到 **346.3s**，
   严格 0-DIFF 保持；PRJNA/TAIR/32MB 非 Solo 路径不受影响。
+
+### 7.10 Host fast-path：writeSAM 无输出 SE 快速返回
+- 对单端 mapped、且无 SAM/BAM/转录组/Fastx 输出/SAM filter 的 read，`writeSAM` 的唯一
+  可观测效果是 `mateMapped[0]=true`；新增快速返回，跳过 transcript loop。
+- 验证：500k PASS（7.554s，Summary/Features/Barcodes/matrices/UMIperCellSorted/SJ/Log 全一致）；
+  full 3B Solo/SJ/Log 0-DIFF，wall **345.764s**（mapRun 332.443s，quants 8.622s）。
+- 累计 host fast-path：364.558s（97a669f）→ **345.764s**（-18.8s，约 5.2%）；
+  CPU 1366.82s = **3.95×**，fresh 1440.94s = **4.17×**；hits 179,513,944（59.70%）。
