@@ -664,6 +664,36 @@ def patch_output_readcb(root: Path) -> None:
     p.write_text(src, encoding="utf-8")
     print(f"[solo_perf] patched {p} ({len(src)} bytes)")
 
+
+def patch_writesam_fast(root: Path) -> None:
+    p = root / "ReadAlign_outputAlignments.cpp"
+    src = load_snapshot(p)
+    anchor = """    outBAMbytes=0;
+    mateMapped[0] = mateMapped[1] = false; //mateMapped = are mates present in any of the transcripts?
+
+    if (unmapType < 0 && outFilterBySJoutPass) {//write to SAM/BAM
+"""
+    fast = """    outBAMbytes=0;
+    mateMapped[0] = mateMapped[1] = false; //mateMapped = are mates present in any of the transcripts?
+
+    // Single-end mapped read with no SAM/BAM/Fastx/SAM-filter output: writeSAM's only
+    // observable effect is mateMapped[0]=true. Avoid its transcript loop/branches.
+    if (P.readNmates == 1 && unmapType < 0 && outFilterBySJoutPass &&
+        !P.outSAMbool && !P.outBAMunsorted && !P.outBAMcoord &&
+        !P.quant.trSAM.yes && !P.quant.trSAM.bamYes &&
+        !P.outSAMfilter.yes) {
+        mateMapped[0] = true;
+        return;
+    }
+
+    if (unmapType < 0 && outFilterBySJoutPass) {//write to SAM/BAM
+"""
+    if "Single-end mapped read with no SAM/BAM" not in src:
+        assert anchor in src, "writeSAM anchor not found"
+        src = src.replace(anchor, fast, 1)
+    p.write_text(src, encoding="utf-8")
+    print(f"[solo_perf] patched {p} ({len(src)} bytes)")
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("source_dir", nargs="?", default="star_gpu/source")
@@ -690,6 +720,7 @@ def main() -> None:
     if not args.dry_run:
         patch_barcode_fast(root)
         patch_output_readcb(root)
+        patch_writesam_fast(root)
 
 
 if __name__ == "__main__":
