@@ -2447,7 +2447,7 @@ GPUBIO_INLINE void try_certify_fast_contig_t_ex(
             if (span > 580000ULL) { sum->fast_pad = 9U; return; }
             gb_u32 tot_mm_c = gb_u32(mm_l) + gb_u32(mm_r);
             gb_u32 tot_cl_c = gb_u32(c_l0) + gb_u32(c_r0) + gb_u32(c_l1) + gb_u32(c_r1);
-            if (!pigeon_ok(span <= 4096ULL, tot_mm_c, tot_cl_c, false)) {
+            if (!pigeon_ok(span <= 256ULL, tot_mm_c, tot_cl_c, false)) {
                 gb_u32 kept_c = (len_L + len_R > tot_cl_c) ? (len_L + len_R - tot_cl_c) : 0U;
                 if (!(single_mate_ow && kept_c > sm_ow_ub + 12U + 2U * tot_mm_c)) { sum->fast_pad = 13U; return; }
             }

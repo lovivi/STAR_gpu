@@ -1785,6 +1785,7 @@ kernel void star_mmp_rescue_simd_kernel(
             gb_u32 gpen_main = g_pen_u64(gb_u64(kept_tot > 0U ? kept_tot : 1U));
             gb_u32 ow_cap = (kept_tot > 2U * gb_u32(mm_l) + gpen_main + 1U) ? (kept_tot - 2U * gb_u32(mm_l) - gpen_main - 1U) : 0U;
             if (has_ow_eff && (ow_cap == 0U || sm_ow_ub >= ow_cap)) return;
+            { gb_u64 ab = anchor_g >> 16U, gb0 = m_g0[0] >> 16U; if ((gb0 > ab ? (gb0 - ab) : (ab - gb0)) > 4ULL) return; }
             gb_u32 tail_lo = (s0_str == 0U) ? gb_u32(c_l0) : gb_u32(c_r0);
             gb_u32 tail_hi = (s0_str == 0U) ? gb_u32(c_r0) : gb_u32(c_l0);
             bool lo_bad = (tail_lo > 0U) && has_ow_in_range(0U, tail_lo);
@@ -1840,6 +1841,9 @@ kernel void star_mmp_rescue_simd_kernel(
             gb_u32 gpen_main = g_pen_u64(span);
             gb_u32 ow_cap = (kept_tot > 2U * tot_mm + gpen_main + 1U) ? (kept_tot - 2U * tot_mm - gpen_main - 1U) : 0U;
             if (has_ow_eff && (ow_cap == 0U || sm_ow_ub >= ow_cap)) { summaries[r_idx].fast_pad = 25U; return; }
+            { gb_u64 ab = anchor_g >> 16U, gb0 = g_left >> 16U, gb1 = g_right >> 16U;
+              gb_u64 d0 = (gb0 > ab ? (gb0 - ab) : (ab - gb0)), d1 = (gb1 > ab ? (gb1 - ab) : (ab - gb1));
+              if (d0 > 4ULL && d1 > 4ULL) return; }
             gb_u32 tail_no_chim = 0U;
             if (tot_mm <= 6U) {
                 auto range_bad = [&](gb_u32 aln_lo, gb_u32 aln_hi) -> bool {
@@ -1898,6 +1902,7 @@ kernel void star_mmp_rescue_simd_kernel(
             gb_u32 gpen_main = g_pen_u64(gb_u64(sg_len));
             gb_u32 ow_cap = (kept_tot > 2U * gb_u32(mm_l) + gpen_main + 1U) ? (kept_tot - 2U * gb_u32(mm_l) - gpen_main - 1U) : 0U;
             if (has_ow_eff && (ow_cap == 0U || sm_ow_ub >= ow_cap)) return;
+            { gb_u64 ab = anchor_g >> 16U, gb0 = m_g0[0] >> 16U; if ((gb0 > ab ? (gb0 - ab) : (ab - gb0)) > 4ULL) return; }
             gb_u32 tail_lo = (s0_str == 0U) ? gb_u32(c_l0) : gb_u32(c_r0);
             gb_u32 tail_hi = (s0_str == 0U) ? gb_u32(c_r0) : gb_u32(c_l0);
             bool lo_bad = (tail_lo > 0U) && has_ow_in_range(0U, tail_lo);
@@ -2034,6 +2039,9 @@ kernel void star_mmp_rescue_simd_kernel(
             gb_u32 gpen_main = g_pen_u64(gpen_span);
             gb_u32 ow_cap = (kept_tot > 2U * tot_mm + gpen_main + 1U) ? (kept_tot - 2U * tot_mm - gpen_main - 1U) : 0U;
             if (has_ow_eff && (ow_cap == 0U || sm_ow_ub >= ow_cap)) return;
+            { gb_u64 ab = anchor_g >> 16U, gb0 = m_g0[0] >> 16U, gb1 = m_g0[1] >> 16U;
+              gb_u64 d0 = (gb0 > ab ? (gb0 - ab) : (ab - gb0)), d1 = (gb1 > ab ? (gb1 - ab) : (ab - gb1));
+              if (d0 > 4ULL && d1 > 4ULL) return; }
             gb_u64 L_beg_c = m_g0[0] + gb_u64(c_l0), L_end_c = L_end - gb_u64(c_r0);
             gb_u64 R_beg_c = m_g0[1] + gb_u64(c_l1), R_end_c = R_end - gb_u64(c_r1);
             gb_u32 inv_flag = 0U;
@@ -5085,6 +5093,7 @@ kernel void star_mmp_hina_finalize_kernel(
             gb_u32 gpen_main = g_pen_u64(gb_u64(kept_tot > 0U ? kept_tot : 1U));
             gb_u32 ow_cap = (kept_tot > 2U * gb_u32(mm_l) + gpen_main + 1U) ? (kept_tot - 2U * gb_u32(mm_l) - gpen_main - 1U) : 0U;
             if (has_ow_eff && (ow_cap == 0U || sm_ow_ub >= ow_cap)) return;
+            { gb_u64 ab = st.anchor_g >> 16U, gb0 = m_g0[0] >> 16U; if ((gb0 > ab ? (gb0 - ab) : (ab - gb0)) > 4ULL) return; }
             gb_u32 tail_lo = (s0_str == 0U) ? gb_u32(c_l0) : gb_u32(c_r0);
             gb_u32 tail_hi = (s0_str == 0U) ? gb_u32(c_r0) : gb_u32(c_l0);
             bool lo_bad = (tail_lo > 0U) && has_ow_in_range(0U, tail_lo);
@@ -5140,6 +5149,9 @@ kernel void star_mmp_hina_finalize_kernel(
             gb_u32 gpen_main = g_pen_u64(span);
             gb_u32 ow_cap = (kept_tot > 2U * tot_mm + gpen_main + 1U) ? (kept_tot - 2U * tot_mm - gpen_main - 1U) : 0U;
             if (has_ow_eff && (ow_cap == 0U || sm_ow_ub >= ow_cap)) { summaries[r_idx].fast_pad = 25U; return; }
+            { gb_u64 ab = st.anchor_g >> 16U, gb0 = g_left >> 16U, gb1 = g_right >> 16U;
+              gb_u64 d0 = (gb0 > ab ? (gb0 - ab) : (ab - gb0)), d1 = (gb1 > ab ? (gb1 - ab) : (ab - gb1));
+              if (d0 > 4ULL && d1 > 4ULL) return; }
             gb_u32 tail_no_chim = 0U;
             if (tot_mm <= 6U) {
                 auto range_bad = [&](gb_u32 aln_lo, gb_u32 aln_hi) -> bool {
@@ -5198,6 +5210,7 @@ kernel void star_mmp_hina_finalize_kernel(
             gb_u32 gpen_main = g_pen_u64(gb_u64(sg_len));
             gb_u32 ow_cap = (kept_tot > 2U * gb_u32(mm_l) + gpen_main + 1U) ? (kept_tot - 2U * gb_u32(mm_l) - gpen_main - 1U) : 0U;
             if (has_ow_eff && (ow_cap == 0U || sm_ow_ub >= ow_cap)) return;
+            { gb_u64 ab = st.anchor_g >> 16U, gb0 = m_g0[0] >> 16U; if ((gb0 > ab ? (gb0 - ab) : (ab - gb0)) > 4ULL) return; }
             gb_u32 tail_lo = (s0_str == 0U) ? gb_u32(c_l0) : gb_u32(c_r0);
             gb_u32 tail_hi = (s0_str == 0U) ? gb_u32(c_r0) : gb_u32(c_l0);
             bool lo_bad = (tail_lo > 0U) && has_ow_in_range(0U, tail_lo);
@@ -5334,6 +5347,9 @@ kernel void star_mmp_hina_finalize_kernel(
             gb_u32 gpen_main = g_pen_u64(gpen_span);
             gb_u32 ow_cap = (kept_tot > 2U * tot_mm + gpen_main + 1U) ? (kept_tot - 2U * tot_mm - gpen_main - 1U) : 0U;
             if (has_ow_eff && (ow_cap == 0U || sm_ow_ub >= ow_cap)) { summaries[r_idx].fast_pad |= (7U << 8U); return; }
+            { gb_u64 ab = st.anchor_g >> 16U, gb0 = m_g0[0] >> 16U, gb1 = m_g0[1] >> 16U;
+              gb_u64 d0 = (gb0 > ab ? (gb0 - ab) : (ab - gb0)), d1 = (gb1 > ab ? (gb1 - ab) : (ab - gb1));
+              if (d0 > 4ULL && d1 > 4ULL) return; }
             gb_u64 L_beg_c = m_g0[0] + gb_u64(c_l0), L_end_c = L_end - gb_u64(c_r0);
             gb_u64 R_beg_c = m_g0[1] + gb_u64(c_l1), R_end_c = R_end - gb_u64(c_r1);
             gb_u32 inv_flag = 0U;
