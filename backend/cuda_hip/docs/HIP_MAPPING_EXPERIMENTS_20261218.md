@@ -202,6 +202,14 @@ Mouse DRR091092 PE100 short-PE run (fast hits 8,858,517, 76.2%) had 233 BAM L2 c
 
 Of 605,015 cross-diagonal non-SJ windows, 295,162 (48.8%) have nWinTr==1 and 309,853 have more than one transcript. The earlier coverage run found 92.8% of first transcripts match some single-candidate extension, 558,306 match the best single candidate, and 43,424 need multi-seed stitching. A safe fast path for the nWinTr==1 subset would need a proof that no other candidate combination survives the score threshold; that proof and the preservation of nWinTr/nUnique/order remain open.
 
+## TAIR10 current production check
+
+Default `STAR_cuda_solo_0diff` (win-bound prune enabled) on TAIR10 `SRR4420293` PE100 with `dx_tair10_sjdb99`: `SJ.out.tab`, `ReadsPerGene.out.tab` and non-timing `Log.final.out` metrics are 0-DIFF against `final_33087e2_tair`; wall 47.384 s (historical 47.829 s), GPU kernel 10.235 s, CPU consume 45.51 s, fast hits 0 (small-genome gate). The win-bound change is restricted to STARsolo primary SE, so TAIR is unaffected as expected.
+
+## Rescue kernel SE lower-bound analysis
+
+The rescue kernel handles SE primary reads and its failure paths set `fast_pad` codes 17/18/19/20/21/22; the high-cost SE fb=5 fp20/fp21 buckets come from these fast/rescue paths. Rescue success paths write `fast_t_span` as a span/l_read value, not a verified score lower bound, and failure paths do not write a verified LB. The PE `export_contig_lb`/`export_spliced_lb` lambdas are in PE-only branches. A safe SE score LB therefore has to be computed from a valid candidate in the SE fast/rescue failure paths, or obtained from exact multi-candidate scoring; reusing the existing PE field is insufficient.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
