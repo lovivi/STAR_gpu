@@ -69,6 +69,21 @@ nvcc -std=c++17 -O3 -arch=sm_89 -DGPUBIO_ENABLE_CUDA=1 -Ibackend/cuda_hip/includ
 
 RTX 4090 D: 25 pre-flank windows, 100602 strand/bin entries per run. Assigned counts 225/373/422/520; zero differences across 402408 entries. Bin 23806 on strand 0 changed from 65535 to 22 at flank 8. Negative control `owners/wrong_owner.txt` changed just this entry at flank 4: exit 1 with exactly one mismatch. Only one read was tested. Anchor construction, merging, scoring, and AMD execution are not validated by this test.
 
+## Ordered anchor replay (offline, NVIDIA)
+
+The diagnostic copy records the resolved anchors passed to createExtendWindowsWithAlign and the original pre-flank window slots. It serializes complete records to a separate file under a mutex; do not use the earlier interleaved stderr dump. The GPU receives bin, strand, chromosome and per-read limits, not the expected windows. It preserves insertion order and dead right-hand slots after merging. Capacity exhaustion fails the replay instead of silently passing.
+
+```bash
+d=/path/to/scratch/realdata_validation/hip_iter_2346
+python3 backend/cuda_hip/scripts/dump_star_anchors.py star_vanilla/source "$d/anchors8/fresh_source"
+make -C "$d/anchors8/fresh_source" -j16 STAR
+bash "$d/run.sh" anchors8/fresh_test "$d/anchors8/fresh_source/STAR"
+nvcc -std=c++17 -O3 -arch=sm_89 -DGPUBIO_ENABLE_CUDA=1 -Ibackend/cuda_hip/include backend/cuda_hip/scripts/replay_star_anchors.cu -o "$d/anchors8/fresh_replay"
+"$d/anchors8/fresh_replay" "$d/anchors8/fresh_test/anchors.txt"
+```
+
+`anchors8/test2/replay.log`: 500000 records, 9780681 anchors, 4915525 checked slots including 559 merged slots, zero overflows and zero mismatching records. The instrumented vanilla CPU matched vanilla Solo.out, SJ.out.tab and non-timing Log.final.out. Synthetic boundary cases checked strand separation, adjacent chromosomes and two-sided merges; deliberate overflow and a one-slot reference error both returned nonzero. This is not a production speed result. GPU seed resolution, post-flank assignment on these reads and scoring are not covered.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
