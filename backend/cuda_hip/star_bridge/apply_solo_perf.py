@@ -402,6 +402,168 @@ def patch_collapse(src: str) -> str:
     return src
 
 
+
+# ---------------------------------------------------------------------------
+# 2b) Host fast path for the dominant STARsolo CB_UMI_Simple/sequence-CB setup:
+#     raw read pointers + exact-whitelist open-address hash + Q30-only quality counts.
+#     Fallback to the original path for any non-exact / N / BAM / chimeric case.
+# ---------------------------------------------------------------------------
+BARCODE_HELPERS = r"""
+#include <immintrin.h>
+#include <atomic>
+#include <mutex>
+namespace gb_bc_fast {
+struct WlHash {
+    const uint64* wl = nullptr;
+    size_t n = 0;
+    size_t mask = 0;
+    std::vector<uint64> keys;
+    std::vector<uint32_t> idx;
+};
+static std::atomic<WlHash*> g_wl{nullptr};
+static std::mutex g_wl_mu;
+static inline uint64_t mix64(uint64_t x) {
+    x += 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+static WlHash* get_wl_hash(const std::vector<uint64>& wl) {
+    WlHash* t = g_wl.load(std::memory_order_acquire);
+    if (t && t->wl == wl.data() && t->n == wl.size()) return t;
+    std::lock_guard<std::mutex> lk(g_wl_mu);
+    t = g_wl.load(std::memory_order_relaxed);
+    if (t && t->wl == wl.data() && t->n == wl.size()) return t;
+    WlHash* nt = new WlHash();
+    nt->wl = wl.data(); nt->n = wl.size();
+    size_t cap = 2;
+    while (cap < wl.size() * 2 + 2) cap <<= 1;
+    nt->mask = cap - 1;
+    nt->keys.assign(cap, 0ULL);
+    nt->idx.assign(cap, 0xFFFFFFFFU);
+    for (size_t i = 0; i < wl.size(); ++i) {
+        uint64_t k = wl[i];
+        size_t h = static_cast<size_t>(mix64(k)) & nt->mask;
+        while (nt->idx[h] != 0xFFFFFFFFU) h = (h + 1) & nt->mask;
+        nt->keys[h] = k; nt->idx[h] = static_cast<uint32_t>(i);
+    }
+    g_wl.store(nt, std::memory_order_release);
+    return nt;
+}
+static inline int64_t wl_lookup(const WlHash* t, uint64_t k) {
+    size_t h = static_cast<size_t>(mix64(k)) & t->mask;
+    const uint64 kk = static_cast<uint64>(k);
+    while (t->idx[h] != 0xFFFFFFFFU) {
+        if (t->keys[h] == kk) return static_cast<int64_t>(t->idx[h]);
+        h = (h + 1) & t->mask;
+    }
+    return -1;
+}
+static inline int nt2(char c) {
+    switch (c) {
+        case 'A': case 'a': return 0;
+        case 'C': case 'c': return 1;
+        case 'G': case 'g': return 2;
+        case 'T': case 't': return 3;
+        default: return -1;
+    }
+}
+static inline bool conv_exact(const char* s, uint32_t len, uint64_t& out) {
+    uint64_t v = 0ULL;
+    for (uint32_t i = 0; i < len; ++i) {
+        int x = nt2(s[i]);
+        if (x < 0) return false;
+        v = (v << 2) | static_cast<uint64_t>(x);
+    }
+    out = v;
+    return true;
+}
+static inline uint64_t q30_count(const char* q, uint32_t len, int qthr) {
+    uint64_t hi = 0ULL;
+    uint32_t i = 0U;
+    const unsigned char* qb = reinterpret_cast<const unsigned char*>(q);
+#if defined(__AVX2__)
+    const __m256i vth = _mm256_set1_epi8(static_cast<char>(qthr));
+    for (; i + 32U <= len; i += 32U) {
+        const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(qb + i));
+        const __m256i m = _mm256_cmpeq_epi8(_mm256_min_epu8(v, vth), vth);
+        hi += static_cast<uint64_t>(__builtin_popcount(static_cast<unsigned>(_mm256_movemask_epi8(m))));
+    }
+#endif
+    for (; i < len; ++i) hi += (qb[i] >= static_cast<unsigned>(qthr)) ? 1ULL : 0ULL;
+    return hi;
+}
+} // namespace gb_bc_fast
+"""
+
+BARCODE_FAST_ATTEMPT = r"""
+    // Host fast path for the dominant CB_UMI_Simple / sequence-CB / FASTQ setup
+    // without BAM or chimeric output: avoid per-read bSeq/bQual/cbSeq/cbQual/
+    // umiSeq/umiQual std::string materialization, binary-search the 737k CB WL,
+    // and materialize the 256-bin barcode quality histogram.  Only exact-ACGT
+    // CB hits take this path; every other case falls through to the original
+    // implementation unchanged.
+    if (pSolo.type == pSolo.SoloTypes::CB_UMI_Simple && pSolo.CBtype.type == 1 &&
+        P.readFilesTypeN != 10 && pSolo.cbWLyes &&
+        !P.outSAMbool && !P.outBAMunsorted && !P.outBAMcoord &&
+        P.pCh.segmentMin == 0 && P.pCh.multimapNmax == 0) {
+        const uint32_t br = static_cast<uint32_t>(pSolo.barcodeRead);
+        const uint64_t blen = readLen[br];
+        const uint64_t cbOff = (pSolo.cbS > 0) ? uint64_t(pSolo.cbS - 1) : 0ULL;
+        const uint64_t umiOff = (pSolo.umiS > 0) ? uint64_t(pSolo.umiS - 1) : 0ULL;
+        const uint64_t cbL = pSolo.cbL, umiL = pSolo.umiL;
+        const int qthr = int(P.readQualityScoreBase) + 30;
+        if (qthr > 0 && qthr < 256 &&
+            pSolo.cbS > 0 && pSolo.umiS > 0 && cbL > 0 && umiL > 0 &&
+            (pSolo.bL == 0 || uint64_t(pSolo.bL) == blen) &&
+            blen >= uint64_t(pSolo.cbumiL) &&
+            cbOff + cbL <= blen && umiOff + umiL <= blen) {
+            const char* bseq = readSeq[br];
+            const char* bqual = readQual[br];
+            uint64_t cbB = 0ULL, umiB1 = 0ULL;
+            if (gb_bc_fast::conv_exact(bseq + cbOff, uint32_t(cbL), cbB) &&
+                gb_bc_fast::conv_exact(bseq + umiOff, uint32_t(umiL), umiB1)) {
+                const auto* t = gb_bc_fast::get_wl_hash(pSolo.cbWL);
+                const int64_t cbI = gb_bc_fast::wl_lookup(t, cbB);
+                if (cbI >= 0) {
+                    // Quality histogram: statsOutput only consumes total count and q>=base+30.
+                    const uint64_t qhi = gb_bc_fast::q30_count(bqual + cbOff, uint32_t(cbL), qthr) +
+                                         gb_bc_fast::q30_count(bqual + umiOff, uint32_t(umiL), qthr);
+                    const uint64_t qtot = cbL + umiL;
+                    qualHist[0] += (qtot - qhi);
+                    qualHist[static_cast<uint32_t>(qthr)] += qhi;
+                    cbMatchInd.clear();
+                    cbMatchInd.push_back(static_cast<uint64_t>(cbI));
+                    cbMatchString = to_string(cbMatchInd[0]);
+                    cbMatch = 0;
+                    umiB = umiB1;
+                    if (umiB == homoPolymer[0] || umiB == homoPolymer[1] ||
+                        umiB == homoPolymer[2] || umiB == homoPolymer[3]) {
+                        umiCheck = -24;
+                        cbMatch = -24; cbMatchString = ""; cbMatchInd.clear();
+                    }
+                    addStats(cbMatch);
+                    return;
+                }
+            }
+        }
+    }
+"""
+
+def patch_barcode_fast(root: Path) -> None:
+    p = root / "SoloReadBarcode_getCBandUMI.cpp"
+    src = load_snapshot(p)
+    if "namespace gb_bc_fast" not in src:
+        marker = "#include <thread>\n"
+        assert marker in src, "barcode include marker not found"
+        src = src.replace(marker, marker + BARCODE_HELPERS, 1)
+    if "Host fast path for the dominant CB_UMI_Simple" not in src:
+        marker = "    if (pSolo.type==0)\n        return;\n"
+        assert marker in src, "getCBandUMI type==0 marker not found"
+        src = src.replace(marker, marker + BARCODE_FAST_ATTEMPT, 1)
+    p.write_text(src, encoding="utf-8")
+    print(f"[solo_perf] patched {p} ({len(src)} bytes)")
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("source_dir", nargs="?", default="star_gpu/source")
@@ -425,6 +587,8 @@ def main() -> None:
         if not args.dry_run:
             p.write_text(src, encoding="utf-8")
         print(f"[solo_perf] patched {p} ({len(src)} bytes)")
+    if not args.dry_run:
+        patch_barcode_fast(root)
 
 
 if __name__ == "__main__":
