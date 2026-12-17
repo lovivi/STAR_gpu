@@ -100,6 +100,22 @@ PRINT_ADD = r"""
 
 def patch(path: Path) -> None:
     src = path.read_text(encoding="utf-8")
+    if "GPUBIO_CONSUME_CHUNK" not in src:
+        old_chunk = "            uint32_t r_beg = next_r.fetch_add(64U, std::memory_order_relaxed);"
+        new_chunk = (
+            "            static const uint32_t g_consume_chunk = []() {\n"
+            "                const char* e = std::getenv(\"GPUBIO_CONSUME_CHUNK\");\n"
+            "                uint32_t v = (e && *e) ? static_cast<uint32_t>(std::atoi(e)) : 64U;\n"
+            "                return (v >= 1U && v <= 4096U) ? v : 64U;\n"
+            "            }();\n"
+            "            uint32_t r_beg = next_r.fetch_add(g_consume_chunk, std::memory_order_relaxed);"
+        )
+        assert old_chunk in src, "consume chunk anchor not found"
+        src = src.replace(old_chunk, new_chunk, 1)
+        old_end = "            uint32_t r_end = std::min<uint32_t>(N, r_beg + 64U);"
+        new_end = "            uint32_t r_end = std::min<uint32_t>(N, r_beg + g_consume_chunk);"
+        assert old_end in src, "consume chunk end anchor not found"
+        src = src.replace(old_end, new_end, 1)
     if "diag_fb_fp_cls_cnt" in src:
         print(f"[solo_diag] already patched {path}")
         return
