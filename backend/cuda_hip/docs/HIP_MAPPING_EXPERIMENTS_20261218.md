@@ -57,6 +57,18 @@ This single RNA read is a diagnostic, not a Solo throughput test. In the instrum
 
 The latter matches the historical GPU discordance. In b23b16f, star_mmp_kernels.cuh:4537–4548 permits joining an existing window within 655360 bases, although non-anchors cannot create a new one. This explains a plausible admission path, not a replay of that binary or proof for all discordances. Do not globally shrink the radius: anchor merging and non-anchor admission are different operations. Compare exact post-flank ownership before scoring. In regression1 the current production binary logged one GPU query but zero direct hits for each case; these passes verify fallback parity only.
 
+## GPU flank ownership replay (diagnostic only)
+
+The instrumented vanilla source in `$case_dir/trace/source` exports META (bin count, flank width, missing ID), CHR per bin, WIN (id, strand, inclusive start/end, chromosome) before flank writes and OWNER per strand/bin afterwards. Keep the 64-bit chromosome sentinel. Only CHR, WIN and metadata are device inputs. The kernel reconstructs core ownership followed by ordered flank overwrites; this exhaustive check is not a production mapping kernel.
+
+```bash
+case_dir=/path/to/scratch/realdata_validation/hip_iter_2346/case4140611
+nvcc -std=c++17 -O3 -arch=sm_89 -DGPUBIO_ENABLE_CUDA=1 -Ibackend/cuda_hip/include backend/cuda_hip/scripts/replay_star_window_owners.cu -o /tmp/star_owner_replay
+/tmp/star_owner_replay "$case_dir"/owners/{4,7,8,10}/stderr
+```
+
+RTX 4090 D: 25 pre-flank windows, 100602 strand/bin entries per run. Assigned counts 225/373/422/520; zero differences across 402408 entries. Bin 23806 on strand 0 changed from 65535 to 22 at flank 8. Negative control `owners/wrong_owner.txt` changed just this entry at flank 4: exit 1 with exactly one mismatch. Only one read was tested. Anchor construction, merging, scoring, and AMD execution are not validated by this test.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
