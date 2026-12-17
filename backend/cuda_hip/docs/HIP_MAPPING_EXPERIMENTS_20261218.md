@@ -90,6 +90,12 @@ Pass `--flanks` to the preceding dump script with fresh directories. The first l
 
 On the historical single read, flanks 4 and 8 had no overlap; flank 13 triggered overlap with matching endpoints. An endpoint match alone does not certify ownership in overlap regions: preserve original flank write order or fall back. A synthetic pair sharing one bin triggered overlap only on the same strand. This test does not assign non-anchor hits or measure production throughput.
 
+## Non-anchor lookup replay (offline, NVIDIA)
+
+Use `dump_star_anchors.py --owners` on a fresh source copy and pass `anchors.txt owners.bin` to the replay executable. The second file is a native-endian uint32 count per record followed by (key, reference owner) pairs. The key encodes kind in bits 30–31, strand in bit 29 and the bin below that. Only job IDs and keys go to the GPU. It reconstructs core and flank intervals and prioritizes the last matching flank writer over core ownership. Missing owner is 65535 for this build.
+
+`hip_iter_2346/anchors10/replay.log`, 500k Solo: 231490762 genomic lookups (2316762 assigned), 182151 donor and 182151 acceptor lookups (2357 assigned each), zero differences across 231855064 queries. The instrumented CPU passed Solo/SJ/non-timing statistics against vanilla. The historical read had 802 queries per run; 0/4/7 assigned for flanks 4/8/13 respectively, all matching. Synthetic overlap included flank-over-core and opposite-strand misses; changing one expected owner produced exactly one difference and nonzero exit. This tests bin lookup before window insertion, not overlap replacement, capacity eviction, stitching or production speed. Coordinates and split junction endpoints are still supplied by vanilla.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.

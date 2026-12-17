@@ -11,7 +11,7 @@ struct Anchor { U bin, strand, chr; };
 struct Window { U lo, hi, strand, chr; };
 struct Job { U start, end, distance, cap; };
 GPUBIO_GLOBAL void build_windows(const Job* jobs, U count, const Anchor* anchors,
-                                 Window* output, U* sizes, const U* chr, U bins, U flank) {
+                                 Window* output, U* sizes, const U* chr, U bins, U flank, Window* cores) {
     U id = blockIdx.x*blockDim.x+threadIdx.x;
     if (id>=count) return;
     Job j=jobs[id]; Window* w=output+j.start; U n=0;
@@ -38,6 +38,7 @@ GPUBIO_GLOBAL void build_windows(const Job* jobs, U count, const Anchor* anchors
     }
     if (bins) for(U i=0;i<n;++i){
         Window x=w[i];
+        if(cores) cores[j.start+i]=x;
         if(x.lo>x.hi) continue;
         for(U k=0;k<flank && x.lo && chr[x.lo-1]==x.chr;++k) --x.lo;
         for(U k=0;k<flank && x.hi+1<bins && chr[x.hi+1]==x.chr;++k) ++x.hi;
@@ -47,8 +48,65 @@ GPUBIO_GLOBAL void build_windows(const Job* jobs, U count, const Anchor* anchors
 }
 #define CHECK(x) do{if((x)!=0) throw std::runtime_error(#x);}while(0)
 template<class T> T* alloc(size_t n){T* p=nullptr; CHECK(gpuMalloc(&p,(n+1)*sizeof(T))); return p;}
+struct Query { unsigned job, key; };
+GPUBIO_GLOBAL void lookup(const Job* jobs,const U* sizes,const Window* cores,
+                          const Window* windows,const Query* queries,unsigned count,unsigned* owners){
+    unsigned id=blockIdx.x*blockDim.x+threadIdx.x;
+    if(id>=count) return;
+    Query q=queries[id]; U n=sizes[q.job], base=jobs[q.job].start;
+    unsigned b=q.key&0x1fffffffU, strand=(q.key>>29)&1U;
+    unsigned owner=65535, edge=65535;
+    if(n!=~0ULL) for(U i=0;i<n;++i){
+        Window w=windows[base+i];
+        if(w.strand!=strand || b<w.lo || b>w.hi) continue;
+        Window c=cores[base+i];
+        if(b<c.lo || b>c.hi) edge=i;
+        else owner=i;
+    }
+    owners[id]=edge==65535 ? owner : edge;
+}
+int check_owners(const char* path,size_t records,size_t bins,Job* jobs,U* sizes,Window* cores,Window* windows){
+    static_assert(sizeof(unsigned)==4,"32-bit dump words required");
+    std::ifstream f(path,std::ios::binary);
+    if(!f || !bins || records>0xffffffffULL) return 2;
+    constexpr unsigned cap=1U<<21;
+    auto dq=alloc<Query>(cap); auto dr=alloc<unsigned>(cap);
+    std::vector<Query> q; q.reserve(cap);
+    std::vector<unsigned> ref,got(cap),input;
+    U counts[3]={},assigned[3]={},errors[3]={};
+    auto flush=[&](){
+        if(q.empty()) return;
+        CHECK(gpuMemcpy(dq,q.data(),q.size()*sizeof(Query),gpuMemcpyHostToDevice));
+        lookup<<<(q.size()+255)/256,256>>>(jobs,sizes,cores,windows,dq,q.size(),dr);
+        CHECK(gpuGetLastError());
+        CHECK(gpuMemcpy(got.data(),dr,q.size()*sizeof(unsigned),gpuMemcpyDeviceToHost));
+        for(size_t k=0;k<q.size();++k){
+            unsigned kind=q[k].key>>30;
+            ++counts[kind]; assigned[kind]+=ref[k]!=65535;
+            if(got[k]!=ref[k] && ++errors[kind]<=3)
+                std::cerr<<"record="<<q[k].job<<" key="<<q[k].key<<" expected="<<ref[k]<<" got="<<got[k]<<'\n';
+        }
+        q.clear(); ref.clear();
+    };
+    for(unsigned i=0;i<records;++i){
+        unsigned n;
+        if(!f.read(reinterpret_cast<char*>(&n),4) || n>cap) return 2;
+        input.resize(2*n);
+        if(n && !f.read(reinterpret_cast<char*>(input.data()),8ULL*n)) return 2;
+        if(q.size()+n>cap) flush();
+        for(unsigned k=0;k<n;++k){
+            unsigned key=input[2*k];
+            if((key>>30)>2 || (key&0x1fffffffU)>=bins) return 2;
+            q.push_back({i,key}); ref.push_back(input[2*k+1]);
+        }
+    }
+    if(f.peek()!=EOF || f.bad()) return 2;
+    flush(); CHECK(gpuFree(dq)); CHECK(gpuFree(dr));
+    for(int k=0;k<3;++k) std::cout<<"kind="<<k<<" queries="<<counts[k]<<" assigned="<<assigned[k]<<" diff="<<errors[k]<<'\n';
+    return errors[0] || errors[1] || errors[2];
+}
 int main(int argc,char** argv){
-    if(argc!=2) return 2;
+    if(argc!=2 && argc!=3) return 2;
     std::ifstream f(argv[1]); std::string line;
     std::vector<Job> jobs; std::vector<Anchor> anchors;
     std::vector<Window> expected; std::vector<size_t> off{0};
@@ -97,11 +155,14 @@ int main(int argc,char** argv){
         dc=alloc<U>(chr.size());
         CHECK(gpuMemcpy(dc,chr.data(),chr.size()*sizeof(U),gpuMemcpyHostToDevice));
     }
-    build_windows<<<(jobs.size()+127)/128,128>>>(dj,jobs.size(),da,dw,dn,dc,chr.size(),flank);
+    Window* cores=argc==3 ? alloc<Window>(anchors.size()) : nullptr;
+    build_windows<<<(jobs.size()+127)/128,128>>>(dj,jobs.size(),da,dw,dn,dc,chr.size(),flank,cores);
     CHECK(gpuGetLastError());
     std::vector<Window> out(anchors.size()); std::vector<U> sizes(jobs.size());
     CHECK(gpuMemcpy(out.data(),dw,out.size()*sizeof(Window),gpuMemcpyDeviceToHost));
     CHECK(gpuMemcpy(sizes.data(),dn,sizes.size()*sizeof(U),gpuMemcpyDeviceToHost));
+    int owner_status=cores ? check_owners(argv[2],jobs.size(),chr.size(),dj,dn,cores,dw) : 0;
+    if(cores) CHECK(gpuFree(cores));
     CHECK(gpuFree(dj)); CHECK(gpuFree(da)); CHECK(gpuFree(dw)); CHECK(gpuFree(dn));
     if(dc) CHECK(gpuFree(dc));
     U diff=0,overflow=0,dead=0,checked=0,overlap=0;
@@ -122,5 +183,5 @@ int main(int argc,char** argv){
         if(bad && ++diff<5) std::cerr<<"mismatch record "<<i<<'\n';
     }
     std::cout<<"records="<<jobs.size()<<" anchors="<<anchors.size()<<" checked_windows="<<checked<<" merged_slots="<<dead<<" overlap_records="<<overlap<<" overflow="<<overflow<<" diff_records="<<diff<<'\n';
-    return diff || overflow;
+    return owner_status ? owner_status : (diff || overflow);
 }
