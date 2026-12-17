@@ -639,3 +639,32 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
 - HCC1395 缺文件按用户目标忽略。
 - Parabricks 对照：复用旧日志（3B 旧 PB 2459.816s；PRJNA 旧 PB 配置/v50 不可直接同口径）；
   未重跑。AMD 后置。
+
+### 7.15 新增数据集补测：酿酒酵母与小鼠（标准 bulk RNA-seq 配置，16T）
+- 数据（已下载并校验 MD5/gzip）：
+  - 酵母 `SRR30570751`（PRJNA1157774，PE150，12,287,260 read pairs）：
+    `SRR30570751_1.fastq.gz` MD5 `64296bf8a9647b9e2c5e497768410887`；
+    `_2` MD5 `0e0ef76f3d58b41b523bbdb0db1f7527`。
+    参考基因组 Ensembl Release 113 R64-1-1；索引
+    `/path/to/scratch/realdata_validation/yeast_SRR30570751/idx`
+    （`--sjdbOverhang 149 --genomeSAindexNbases 10`，构建 1.6s）。
+  - 小鼠 `DRR091092`（PRJDB5724，PE100，11,623,542 read pairs）：
+    `DRR091092_1.fastq.gz` MD5 `9f934eb4548fcd600c7cf7221d0f6df0`；
+    `_2` MD5 `e9ccfe0a258aa435e9fcbca2024a3d97`。
+    参考基因组 Ensembl Release 113 GRCm39 primary；索引
+    `/path/to/scratch/realdata_validation/mouse_DRR091092/idx`
+    （`--sjdbOverhang 99 --genomeSAindexNbases 14`，构建 983.5s）。
+- 标准配置（本次补测口径）：
+  `--outSAMtype BAM Unsorted --outSAMattributes NH HI AS nM NM MD --quantMode GeneCounts --outSAMunmapped None`
+  （不启用 chim/peOverlap；16T；CPU=`--useMetal No`，GPU=`--useMetal Yes`）。
+- 结果：
+  - 酵母：CPU **53.470s**，GPU **33.264s**，**1.61×**；输入 reads 12,287,260；
+    SJ/ReadsPerGene/Log metrics 一致；BAM L2 **PASS**（qnames 11,567,718，canonical_diff=0）。
+  - 小鼠：CPU **51.847s**，GPU **31.510s**，**1.65×**；输入 reads 11,623,542；
+    SJ/ReadsPerGene/Log metrics 一致；BAM L2 **PASS**（qnames 10,592,188，canonical_diff=0）。
+- 产物：`yeast_SRR30570751/std_{cpu,gpu}/`、`mouse_DRR091092/std_{cpu,gpu}/`（含 `wall.txt`/`bam_l2.txt`）。
+- 已知风险（额外压力配置，不计入通过项）：把 PRJNA 临床配置（`chimSegmentMin=12` +
+  `peOverlapNbasesMin=12` + `outFilterMultimapScoreRange=3`）套到酵母 PE150 时，GPU
+  fallback 出现 28/12.29M reads 差异；关闭 chim 或 peOverlap 任一后差异消失，表明是
+  长 PE 下 chim+peOverlap 同时启用的 GPU fallback 交互问题；已给 scoreRange>1 加部分
+  certifier 门禁（候选差异 28→13），但未修完，未提交。标准 bulk 配置不受影响。
