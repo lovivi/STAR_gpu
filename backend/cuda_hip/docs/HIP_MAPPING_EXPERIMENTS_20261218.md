@@ -138,6 +138,12 @@ Production GPU fallback path: 201112 stitchPieces calls (527 early returns), pre
 
 `hip_iter_2346/multi16/test` passed vanilla Solo/SJ/non-timing statistics. `multi16/replay_multi9.log`: 101433 windows, 0 mismatches in maxScore, rStart, gStart, rLength, gLength, nMatch, nMM, nExons, roStr, roStart, iFrag and Str; 0 roStr/read-length mismatches. Remaining differences: nUnique 14743 and expected multi-transcript windows 814 (nWinTr not reproduced). nUnique depends on STAR's recursive inclusion order for overlapping seeds; it is not yet matched. Scope is same-diagonal non-SJ windows; cross-diagonal, SJ windows and production integration remain open. Wall 3.8 s includes genome/read loading and host comparison, not a production timing.
 
+## Cross-diagonal window coverage check (offline, NVIDIA)
+
+`dump_star_cross_scores.py` dumps cross-diagonal, same-fragment, non-SJ multi-candidate windows; `replay_star_cross_scores.cu` scores each candidate individually with the shared extension helper and checks whether any candidate equals the vanilla first transcript. `hip_iter_2346/cross17/test` passed vanilla Solo/SJ/non-timing statistics.
+
+`cross17/replay_cross2.log`: 605015 cross-diagonal windows; 561591 (92.8%) have at least one candidate matching the vanilla first transcript exactly, 558306 match the best single candidate by maxScore/gLength; 43424 need multi-seed stitching and 3285 have a matching candidate that is not the best single candidate. roStr/read-length mismatches were zero. This is a coverage analysis of first transcripts, not a production selection proof: tie order, all-transcript lists and the remaining stitching cases still need validation. Combined with the single-candidate and same-diagonal sets, about 97.4% of 500k window first transcripts are explainable by the validated GPU extension/scoring component, with the stated caveats.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
