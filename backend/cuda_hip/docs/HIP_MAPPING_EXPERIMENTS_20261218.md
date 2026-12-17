@@ -170,6 +170,10 @@ Branch `exp/se-primary-current` commit `eeaf88e` adds a conservative gate on top
 
 Branch `exp/se-primary-current` commit `d7f58a4` removes the n_a<=64 restriction and changes the SE certifier admission to 9-bin anchor merge, 4-bin non-anchor flank and no non-anchor window expansion. 5M fast hits rise to 3168129 (63.36%), but Solo/Log still differ from vanilla: unique +16, multi -16, splices -17. The 9/4-bin approximation is insufficient; a true anchor-window gate (or a rewritten exact window builder) is required. Not merged.
 
+## Short-PE fast-path gate removal experiment (not merged)
+
+Branch `exp/pe-short-fast` commit `44231fd` removes the PE l_read<301 gates in the contiguous, rescue and multimap fast certifiers. On mouse DRR091092 PE100 (11,623,542 pairs) fast hits rise from 0 to 8858517 (76.2%), but BAM L2 canonical diff is 233 qnames and SJ.out.tab, ReadsPerGene.out.tab and Log.final.out differ from vanilla. Wall was 86.4 s under heavy host load versus the earlier 31.5 s safe run, so no speedup is claimed. The historical short-PE gate is necessary until PE short-read window/scoring parity is fixed; not merged.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
