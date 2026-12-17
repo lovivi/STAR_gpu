@@ -12,9 +12,13 @@ end = s.index('    //TODO remove windows that have too many alignments', start)
 body = s[start:end]
 assert body.count('assignAlignToWindow(') == 3
 s = s[:start] + r'''    using Entry = std::array<uint64_t,7>;
+    using Raw = std::array<uint64_t,8>;
+    static const bool rawMode=std::getenv("STAR_TRACE_RAW")!=nullptr;
+    std::vector<Raw> rawEvents;
     std::vector<std::vector<Entry>> events(nW);
     std::vector<unsigned char> reset(nW,0);
     auto traceInsert = [&](uint g,uint len,uint st,uint rep,uint frag,uint r,bool anchor,uint sj){
+        if(rawMode) rawEvents.push_back({r,len,g,rep,anchor,frag,sj,st});
         uint w=winBin[st][g>>P.winBinNbits];
         if(w!=uintWinBinMax) events.at(w).push_back({r,len,g,rep,anchor,frag,sj});
         insertReset=false;
@@ -29,6 +33,22 @@ s = s[:start] + r'''    using Entry = std::array<uint64_t,7>;
         static FILE* reads=fopen((P.outFileNamePrefix+"reads.bin").c_str(),"wbx");
         const uint64_t bounds[]={events.size(),nW};
         if(!reads || fwrite(bounds,sizeof(bounds),1,reads)!=1) std::abort();
+        if(rawMode){
+            static FILE* raw=fopen((P.outFileNamePrefix+"raw.bin").c_str(),"wbx");
+            static bool header=false;
+            if(!raw) std::abort();
+            if(!header){
+                uint64_t config[]={P.winBinN,P.winBinNbits,P.winAnchorDistNbins,P.winFlankNbins,P.alignWindowsPerReadNmax,P.seedPerWindowNmax};
+                if(fwrite(config,sizeof(config),1,raw)!=1) std::abort();
+                for(uint b=0;b<P.winBinN;++b){
+                    uint64_t chr=mapGen.chrBin[b>>P.winBinChrNbits];
+                    if(fwrite(&chr,8,1,raw)!=1) std::abort();
+                }
+                header=true;
+            }
+            uint64_t rec[]={rawEvents.size(),Lread};
+            if(fwrite(rec,sizeof(rec),1,raw)!=1 || fwrite(rawEvents.data(),sizeof(Raw),rawEvents.size(),raw)!=rawEvents.size()) std::abort();
+        }
         if(nW!=events.size()) {
             fprintf(stderr,"WINDOW_RESET read=%llu before=%zu after=%llu marker=%d\n",(unsigned long long)iRead,events.size(),(unsigned long long)nW,(int)mapMarker);
             if(nW!=0 || mapMarker!=MARKER_TOO_MANY_ANCHORS_PER_WINDOW) std::abort();

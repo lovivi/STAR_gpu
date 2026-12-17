@@ -108,6 +108,12 @@ Pass `insert.bin reads.bin` to the insertion replay. The sidecar contains one na
 
 `hip_iter_2346/insert12/replay.log`: 500000 records, 527 initially empty, 94 reset reads spanning 2308 slots, zero read-count differences and zero window differences. The diagnostic CPU matched vanilla Solo/SJ/non-timing statistics. Synthetic cases put a two-window read across the 131072-window batch boundary, with the reset on either side. Both passed, and a deliberately wrong final count caused exactly one read mismatch in each. This checks nW, not downstream map-marker propagation or production throughput.
 
+## Joint GPU window preprocessing replay (offline, NVIDIA)
+
+Run `STAR_TRACE_RAW=1 dump_star_insert.py star_vanilla/source NEW_SOURCE`, build the instrumented vanilla copy, then pass `raw.bin insert.bin reads.bin` to `replay_star_joint.cu`. The raw stream contains every resolved assign call in original order (read start, length, genome coordinate, multiplicity, anchor flag, fragment, SJ ID, strand); the first line stores winBinN, winBinNbits, winAnchorDistNbins, winFlankNbins, alignWindowsPerReadNmax and seedPerWindowNmax, followed by the per-bin chromosome table. Only raw events, read lengths, bin metadata and chromosome IDs go to the device. The reference window records are retained on the host for comparison.
+
+`hip_iter_2346/joint13/test` passed vanilla 500k Solo/SJ/non-timing statistics. `joint13/full500k.log`: 500000 reads, 241635745 raw events, 4915525 GPU windows, 12102157 reference window events; window, read, state and candidate differences all zero. The 50k subset took 5.06 s and the full 500k took 53.71 s wall, including file I/O, host/device copies and host-side reference comparison; this is an offline validation harness, not a production mapping timing. The device performs ordered anchor window creation, chromosome-bounded flank extension, non-anchor ownership lookup, candidate insertion/replacement/eviction and read-level all-anchor capacity reset. It starts from resolved candidate coordinates; SA coordinate resolution, extension, scoring, stitching and production integration remain unvalidated.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
