@@ -226,6 +226,10 @@ Current default `STAR_cuda_solo_0diff` rerun of all three PRJNA182344 clinical s
 
 Current default binary on yeast SRR30570751 matches `std_cpu_vanilla`: SJ, GeneCounts, non-timing Log and BAM L2 all 0-DIFF (11,568,263 QNAMEs); wall 42.049 s, fast hits 0 (small-genome gate). Mouse DRR091092 also matches `std_cpu_vanilla`: SJ, GeneCounts, non-timing Log and BAM L2 all 0-DIFF (10,592,188 QNAMEs); wall 29.540 s, fast hits 0 (short-PE gate). Note: the older `yeast_SRR30570751/std_gpu` artifact is stale and differs from vanilla CPU; the current `final_winbound_yeast` run is the valid reference.
 
+## PE GPU score lower-bound sensitivity
+
+Branch `exp/lb-sensitivity` commit `56356b0` adds `GPUBIO_DISABLE_GPU_LB` and A/B-tests the existing PE score LB on mouse DRR091092 PE100. ABBA under low load: LB on cpuConsume 14.93/14.98 s vs off 15.43/15.63 s (about 4-5% lower); wall was roughly neutral (on 20.80/21.25 s vs off 20.50/21.36 s), user time slightly lower on. This confirms that a valid per-read score lower bound is a useful CPU-pruning lever and motivates a verified SE-specific LB (not reuse of the PE `fast_t_span` semantics). The branch is diagnostic and not merged.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
