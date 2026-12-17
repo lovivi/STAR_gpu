@@ -4,6 +4,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -88,6 +89,11 @@ int main(int argc,char** argv){
     CHECK(gpuMemcpy(dPen,penTable.data(),kPenMax*sizeof(int),gpuMemcpyHostToDevice));
     std::ifstream sf(scoresPath,std::ios::binary), nf(namesPath,std::ios::binary);
     if(!sf || !nf) return 2;
+    std::ofstream stats;
+    if (const char* sp = std::getenv("CROSS_STATS")) {
+        stats.open(sp);
+        stats << "read\tnwa\texpScore\tbestSingle\tanyMatch\tbestMatch\tnWinTr\tnUnique\n";
+    }
     std::vector<MRec> recs; std::vector<MCand> cands; std::vector<Res> expected;
     U total=0, singleMatch=0, needsMulti=0, bestMatch=0, bestMismatch=0, roMismatch=0, lenMismatch=0;
     auto compareBatch=[&](){
@@ -115,11 +121,17 @@ int main(int argc,char** argv){
                    a.nUnique==b.nUnique){any=true;}
             }
             if(any) ++singleMatch; else ++needsMulti;
-            if(best.maxScore==b.maxScore && best.rStart==b.rStart && best.gStart==b.gStart &&
+            bool bestMatchBool = (best.maxScore==b.maxScore && best.rStart==b.rStart && best.gStart==b.gStart &&
                best.rLength==b.rLength && best.gLength==b.gLength && best.nMatch==b.nMatch &&
                best.nMM==b.nMM && best.nExons==b.nExons && best.roStr==b.roStr &&
                best.roStart==b.roStart && best.iFrag==b.iFrag && best.Str==b.Str &&
-               best.nUnique==b.nUnique) ++bestMatch; else ++bestMismatch;
+               best.nUnique==b.nUnique);
+            if(bestMatchBool) ++bestMatch; else ++bestMismatch;
+            if(stats.is_open()) {
+                stats << (recs[i].read + 1) << '\t' << recs[i].nwa << '\t' << b.maxScore << '\t'
+                      << best.maxScore << '\t' << (any ? 1 : 0) << '\t' << (bestMatchBool ? 1 : 0)
+                      << '\t' << b.nWinTr << '\t' << b.nUnique << '\n';
+            }
         }
         total+=n; recs.clear(); cands.clear(); expected.clear();
     };
