@@ -593,3 +593,13 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
   full 3B Solo/SJ/Log 0-DIFF，wall **345.764s**（mapRun 332.443s，quants 8.622s）。
 - 累计 host fast-path：364.558s（97a669f）→ **345.764s**（-18.8s，约 5.2%）；
   CPU 1366.82s = **3.95×**，fresh 1440.94s = **4.17×**；hits 179,513,944（59.70%）。
+
+### 7.11 Host fast-path：每 read 基因注释容器去 std::set 分配
+- `ReadAnnotations.h`：`fSet` / `fAlign` 由 `std::set<uint32>` 改为
+  `SmallGeneSet`（容量保留的排序小向量）；`ReadAnnotFeature::reset()` 清空内容但保留
+  `fAlign` 与外层 vector 容量；`ReadAnnotations::reset()` 用 `.clear()` 保留
+  transcriptConcordant/trVelocytoType 容量。语义仍为有序去重集合。
+- 验证：500k PASS（7.513s，Summary/Features/Barcodes/matrices/UMIperCellSorted/SJ/Log 全一致）；
+  full 3B Solo/SJ/Log 0-DIFF，wall **344.145s**（mapRun **330.737s**，quants 8.780s）。
+- 累计 host fast-path：364.558s（97a669f）→ **344.145s**（-20.4s，约 5.6%）；
+  CPU 1366.82s = **3.97×**，fresh 1440.94s = **4.19×**；hits 179,513,944（59.70%）。
