@@ -166,6 +166,10 @@ Branch `exp/se-primary-current`, commit `9a0c8cc`, reconnects the existing SE mu
 
 Branch `exp/se-primary-current` commit `eeaf88e` adds a conservative gate on top of the re-enabled primary-SE certifier: only fallback reads with n_a <= 64 enter the SE multi-window certifier, and the certifier rejects reads whose windows contain SJ or multiple diagonals. Results: 500k fast hits 312524 (0-DIFF), 5M 3132444 (0-DIFF), 20M 12566402 (0-DIFF), full 3B 187381224 (62.31%, Solo/SJ/Log 0-DIFF) versus baseline 179513944 (59.70%). The gate is correctness-safe on these tests but not merged: under heavy host load (load average ~13 with other python/kallisto jobs) the full 3B run took 527.2 s vs the earlier 347.731 s baseline, with GPU kernel time 172.9 s vs 124.2 s and CPU consume 494.9 s vs 329.2 s; 5M ABBA under the same load showed no clear gain. The extra fast hits are mostly simple reads and the SE certifier adds GPU work; a speedup is not demonstrated. Main production stays on the safe 4x path.
 
+## Approximate exact-admission attempt on primary-SE certifier (not merged)
+
+Branch `exp/se-primary-current` commit `d7f58a4` removes the n_a<=64 restriction and changes the SE certifier admission to 9-bin anchor merge, 4-bin non-anchor flank and no non-anchor window expansion. 5M fast hits rise to 3168129 (63.36%), but Solo/Log still differ from vanilla: unique +16, multi -16, splices -17. The 9/4-bin approximation is insufficient; a true anchor-window gate (or a rewritten exact window builder) is required. Not merged.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
