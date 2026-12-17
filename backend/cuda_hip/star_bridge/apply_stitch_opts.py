@@ -2881,6 +2881,13 @@ static inline void gb_stitch_dispatch(uint iA, uint nA, int Score, bool WAincl[]
                 return (e != nullptr && e[0] != '\0' && e[0] != '0');
             }();
             static const bool gb_win_bound_debug = (std::getenv("GPUBIO_WIN_BOUND_DEBUG") != nullptr);
+            static const uint gb_win_bound_scan = []() {
+                const char* e = std::getenv("GPUBIO_WIN_BOUND_SCAN");
+                int v = (e != nullptr && e[0] != '\0') ? std::atoi(e) : 64;
+                if (v < 0) v = 0;
+                if (v > 64) v = 64;
+                return static_cast<uint>(v);
+            }();
             static std::atomic<uint64_t> gb_win_bound_skips{0};
             if (gb_win_bound_enabled && (gb_win_bound_ab_mode == 0 || gb_wb_ab_on) && nWA[iW] == 1 && P.readNmates == 1 && readNmates == 1 &&
                 P.pSolo.type != 0 &&
@@ -2900,7 +2907,7 @@ static inline void gb_stitch_dispatch(uint iA, uint nA, int Score, bool WAincl[]
                     const uint64_t d0 = (uint64_t)(g0 - r0);
                     auto sideBound = [&](uint count, bool left) -> int {
                         int cur = 0, best = 0;
-                        uint take = (count < 32U) ? count : 32U;
+                        uint take = (count < gb_win_bound_scan) ? count : gb_win_bound_scan;
                         for (uint k = 0; k < take; ++k) {
                             uint q = left ? (r0 - 1U - k) : (r0 + len + k);
                             unsigned x = static_cast<unsigned char>(seqB[q]);
