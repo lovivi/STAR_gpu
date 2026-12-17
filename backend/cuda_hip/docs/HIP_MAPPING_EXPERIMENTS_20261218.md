@@ -33,4 +33,10 @@ Full 300706166-read historical comparison, same compressed inputs, 16T: runs/ful
 
 Index binding explains most of the apparent per-hit gain. No robust improvement; neither candidate promoted. Forced rebuild and postwin 500k comparison passed. Next: separate fixed setup and input supply from CPU stitch cost on a larger prefix. Do not count a warm index or excluded I/O as a same-scope speedup.
 
+## Input and SA capacity controls (16T)
+
+Under hip_iter_2346/m5/io3 only gpu-prefixed directories are GPU tests (the initial runs omitted --useMetal Yes). Each GPU run logged 5M queries and passed the vanilla Solo/SJ/statistics checks. Gzip vs raw means in seconds: prodLoad 3.240 vs 1.948, mapRun 8.379 vs 8.109, wall 12.827 vs 12.975. Most input time overlaps other work; raw is a diagnostic, not a new baseline.
+
+sa16m.patch increased per-slot SA capacity from 2M to 16M words (+448 MiB each GPU and pinned host across four slots). 500k passed; 5M mapRun fell from 8.770 to 8.375 s but the 20M ABBA did not reproduce it. m20/cpu: vanilla mapping ~102 s, wall 153.775 s. m20/a1,a2 vs b1,b2: mean mapRun 24.303 vs 24.517 s, loopTotal 21.640 vs 21.249 s, wall 30.141 vs 30.122 s. All four GPU runs: 20M queries, 12015436 hits, Solo/SJ/statistics pass. Reverted; no credible wall gain. The 20M target for 10x is ~10.2 s, below even the current ~12 s producer load time. Both consumer and producer need improvement.
+
 The clean diagnostic shows 57769 reads with n_a>512 costing 3877.22 of 6458.87 ms cumulative CPU stitch time. Prioritize reducing CPU visits to repetitive SA hits rather than raising GPU limits. For a conservative prefilter prototype, preserve anchor and SJ entries, strand handling, original order, multiplicities and offsets. Require a shadow comparison against actual CPU window membership before enabling any filtering; ambiguous cases must fall back. Reject codes 20 and 21 each combine multiple causes; labels are not counts of a single overflow type.
