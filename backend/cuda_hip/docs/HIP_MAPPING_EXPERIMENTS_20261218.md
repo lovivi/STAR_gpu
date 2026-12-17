@@ -96,6 +96,12 @@ Use `dump_star_anchors.py --owners` on a fresh source copy and pass `anchors.txt
 
 `hip_iter_2346/anchors10/replay.log`, 500k Solo: 231490762 genomic lookups (2316762 assigned), 182151 donor and 182151 acceptor lookups (2357 assigned each), zero differences across 231855064 queries. The instrumented CPU passed Solo/SJ/non-timing statistics against vanilla. The historical read had 802 queries per run; 0/4/7 assigned for flanks 4/8/13 respectively, all matching. Synthetic overlap included flank-over-core and opposite-strand misses; changing one expected owner produced exactly one difference and nonzero exit. This tests bin lookup before window insertion, not overlap replacement, capacity eviction, stitching or production speed. Coordinates and split junction endpoints are still supplied by vanilla.
 
+## Ordered insertion replay (offline, NVIDIA)
+
+Run `dump_star_insert.py star_vanilla/source NEW_SOURCE`, build the copy, then pass its `insert.bin` to `replay_star_insert.cu` built with the same flags as the anchor replay. Each native 64-bit record header stores input count, capacity, read length, expected count, threshold, last anchor and reset flag, followed by input and expected entries (read start, length, genome start, multiplicity, anchor, fragment, SJ). Only the inputs, read length and capacity are sent to the device. CPU supplies window membership and event order; this is not a combined GPU pipeline.
+
+`hip_iter_2346/insert11/test2` passed vanilla 500k Solo/SJ/non-timing statistics. `insert11/replay.log`: 4915525 windows, 12102157 events, 6774836 retained, 44783 replacements, 69615 evicted entries and 94 reset windows; zero mismatches. The original diagnostic aborted on a change in nW. The revised recorder captures the actual all-anchor capacity branch: STAR sets nW to zero for the read. A future combined implementation must propagate this beyond the local window. Synthetic equal-start ordering and reset controls passed; reversing the expected entries or clearing the expected reset bit each caused one mismatch. No production timing claim.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
