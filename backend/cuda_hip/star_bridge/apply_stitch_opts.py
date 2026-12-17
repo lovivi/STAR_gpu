@@ -2878,7 +2878,8 @@ static inline void gb_stitch_dispatch(uint iA, uint nA, int Score, bool WAincl[]
         bound_code = r'''
             static const bool gb_win_bound_enabled = []() {
                 const char* e = std::getenv("GPUBIO_WIN_BOUND");
-                return (e != nullptr && e[0] != '\0' && e[0] != '0');
+                // default enabled; set GPUBIO_WIN_BOUND=0 to disable
+                return (e == nullptr) || (e[0] != '\0' && e[0] != '0');
             }();
             static const bool gb_win_bound_debug = (std::getenv("GPUBIO_WIN_BOUND_DEBUG") != nullptr);
             static const uint gb_win_bound_scan = []() {
