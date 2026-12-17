@@ -182,6 +182,7 @@ struct RefWin { U size,threshold,last,reset; std::vector<Entry> entries; };
 int main(int argc,char** argv){
     auto t_start=std::chrono::steady_clock::now();
     if(argc<6) return 2;
+    bool bench=(argc>=7 && std::string(argv[6])=="bench");
     const char* metaPath=argv[1]; const char* sjPath=argv[2]; const char* chrPath=argv[3];
     const char* dumpPath=argv[4]; const char* refPath=argv[5];
     IndexMeta meta{};
@@ -216,7 +217,7 @@ int main(int argc,char** argv){
     }
     // Load reference records in the same order.
     std::vector<U> refFinal, refBefore; std::vector<std::vector<RefWin>> refWins(recs.size());
-    {
+    if(!bench){
         std::ifstream f(refPath,std::ios::binary);
         if(!f) return 2;
         for(size_t i=0;i<recs.size();++i){
@@ -263,6 +264,12 @@ int main(int argc,char** argv){
     CHECK(gpuGetLastError());
     CHECK(gpuDeviceSynchronize());
     auto t_kernel=std::chrono::steady_clock::now();
+    if(bench){
+        auto ms=[&](auto a,auto b){return std::chrono::duration_cast<std::chrono::microseconds>(b-a).count()/1000.0;};
+        std::cerr<<"BENCH records="<<nRecs<<" windows_cap="<<sumCaps<<" load="<<ms(t_start,t_loaded)
+                 <<" alloc="<<ms(t_loaded,t_alloc)<<" kernel="<<ms(t_alloc,t_kernel)<<"\n";
+        return 0;
+    }
     std::vector<State> states(sumCaps); std::vector<Entry> cand((size_t)sumCaps*seedCap);
     std::vector<U> wc(nRecs), fc(nRecs);
     if(sumCaps){ CHECK(gpuMemcpy(states.data(),dState,sumCaps*sizeof(State),gpuMemcpyDeviceToHost)); CHECK(gpuMemcpy(cand.data(),dCand,(size_t)sumCaps*seedCap*sizeof(Entry),gpuMemcpyDeviceToHost)); }

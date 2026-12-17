@@ -154,6 +154,10 @@ Production GPU fallback path: 201112 stitchPieces calls (527 early returns), pre
 
 The offline replay tool is a correctness prototype, not a production kernel. On 20k fallback reads: GPU kernel about 0.58 s, device allocation about 0.7-1.0 s, full 50-slot candidate D2H copy about 14.7-15.9 s, host reference comparison about 0.22 s; host loading of the 113 MB dump/40 MB reference took about 161-181 s due to the tool's small-read reference parser. Production integration needs a compact per-window entry stream (only final candidates, not 50 slots), pinned bulk transfers and a parallel per-warp/per-block window builder; the current one-thread-per-read kernel is not yet a performance win.
 
+## GPU resolver/window prototype scale test (62k fallback reads)
+
+A benchmark-mode run over all 62,153 fallback reads with pre_sa available (fbdump21) estimated 32,768,288 window slots from anchor-hit upper bounds and took 29.44 s in the one-thread-per-read kernel, with 3.53 s device allocation and 452 s host dump parsing. The capacity sum is a loose upper bound (actual window count is much lower), but the kernel is still far slower than the CPU fallback preprocessing (2.48 s thread-sum for 201k fallback reads, about 0.05 s wall at 16 threads). This serial GPU prototype is therefore not a production path. The next optimization must target the existing parallel fast-path certifiers (or a warp/block-parallel exact window builder) rather than integrating this prototype as-is.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
