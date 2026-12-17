@@ -570,3 +570,18 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
     hits 不变 179,513,944（59.70%）。
 - 其余数据集无 Solo，代码路径不受影响（PRJNA/TAIR/32MB）；后续 host fast-path 方向仍在
   compact D2H/bitmask、跳过 reset/直接输出等（C1 剩余部分）。
+
+### 7.9 Host fast-path 输出侧：Gene 记录缓冲格式化（`92f109e`）
+- `SoloReadFeature_record.cpp::outputReadCB` 的 Gene/GeneFamily 分支不再逐字段调用
+  `*streamOut << ...`，改用栈上 2048B 行缓冲 + 直接整数/字符串追加 + 单次 `write()`；
+  超长 `cbMatchString` (>1500) 回退原 ostream 路径，输出字节严格一致。
+- 验证：
+  - 500k solo：PASS，Summary/Features/Barcodes/matrices/UMIperCellSorted/SJ/Log 全一致
+    （outfast 构建 7.751s；最终重建 7.922s）。
+  - Full 3B：Solo/SJ/Log 与 0-DIFF 基线完全一致；wall **346.316s**
+    （mapRun **333.149s**，quants 8.665s；outfast 构建）；hits 179,513,944（59.70%）。
+    - 对比同一 host fast-path 第一版 `e26b107` 360.818s：**-14.5s**；
+    - 对比 `97a669f` 364.558s：**-18.2s（约 5.0%）**；
+    - 对比归档 CPU 1366.82s：**3.95×**；fresh CPU 1440.94s：**4.16×**。
+- 说明：host fast-path 去物化/哈希/Q30/缓冲输出累计把 full 3B 从 364.6s 压到 **346.3s**，
+  严格 0-DIFF 保持；PRJNA/TAIR/32MB 非 Solo 路径不受影响。
