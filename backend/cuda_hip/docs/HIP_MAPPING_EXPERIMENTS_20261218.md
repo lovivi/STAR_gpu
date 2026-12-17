@@ -210,6 +210,10 @@ Default `STAR_cuda_solo_0diff` (win-bound prune enabled) on TAIR10 `SRR4420293` 
 
 The rescue kernel handles SE primary reads and its failure paths set `fast_pad` codes 17/18/19/20/21/22; the high-cost SE fb=5 fp20/fp21 buckets come from these fast/rescue paths. Rescue success paths write `fast_t_span` as a span/l_read value, not a verified score lower bound, and failure paths do not write a verified LB. The PE `export_contig_lb`/`export_spliced_lb` lambdas are in PE-only branches. A safe SE score LB therefore has to be computed from a valid candidate in the SE fast/rescue failure paths, or obtained from exact multi-candidate scoring; reusing the existing PE field is insufficient.
 
+## Consumer chunk-size tuning
+
+At host load ~5.8, 5M runs with `GPUBIO_CONSUME_CHUNK`: 64 -> wall 12.837 s / cpuConsume 5208 ms; 8 -> 13.308 s / 5367 ms; 1 -> 13.043 s / 5326 ms; 128 -> 13.299 s / 5445 ms; 256 -> 12.924 s / 5474 ms; 512 -> 12.848 s / 5684 ms. All were Solo/SJ/Log 0-DIFF. Chunk 64 has the lowest cpuConsume and tied-best wall; smaller chunks increase atomic/scheduling overhead and larger chunks worsen balance. Default 64 stays unchanged.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
