@@ -190,6 +190,14 @@ A fair full 3B A/B at load ~7: off wall 347.02 s / mapping 334 s / cpuConsume 32
 
 500k reference window distribution: single-candidate 4,127,647; multi-candidate 787,319, of which 80,374 contain SJ and 706,945 do not. Among multi-candidate non-SJ windows, 29,122 (4.1%) have >8 distinct diagonals and 15,826 (2.2%) have >16. The existing nWA>=2 envelope prune handles up to 8 diagonals. Branch `exp/prune-diag16` commit `9eb0032` extends it to 16 with a single-process A/B toggle; 500k group 16 was 32.61 us/call vs group 8 32.42 us/call, i.e. no gain (slightly slower). The remaining CPU fallback cost is dominated by class-2 multi-candidate different-diagonal windows whose upper bound is not below threshold; reducing it requires faster exact multi-seed stitching or GPU scoring, not a larger diagonal cap.
 
+## Short-PE BAM diff classification (mouse)
+
+Mouse DRR091092 PE100 short-PE run (fast hits 8,858,517, 76.2%) had 233 BAM L2 canonical diff qnames. Classification of their alignments: 98 are CPU-unmapped but GPU-mapped, 134 are both multi-mapped with different canonical sets, and 1 is GPU-unmapped but CPU-mapped. CPU alignments contain 72 reads with spliced CIGARs and 23 with indels; GPU has 51 spliced and 0 indel CIGARs. The short-PE fast certifier therefore systematically over-maps and does not model indels; the historical short-PE gate cannot be relaxed by a simple window gate. Exact short-PE scoring/window semantics are required.
+
+## Cross-diagonal window transcript counts
+
+Of 605,015 cross-diagonal non-SJ windows, 295,162 (48.8%) have nWinTr==1 and 309,853 have more than one transcript. The earlier coverage run found 92.8% of first transcripts match some single-candidate extension, 558,306 match the best single candidate, and 43,424 need multi-seed stitching. A safe fast path for the nWinTr==1 subset would need a proof that no other candidate combination survives the score threshold; that proof and the preservation of nWinTr/nUnique/order remain open.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
