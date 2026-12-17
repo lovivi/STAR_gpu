@@ -669,17 +669,17 @@ PRJNA 全量 3 样本的 L2 输出/日志/比较器结果保存于：
   长 PE 下 chim+peOverlap 同时启用的 GPU fallback 交互问题；已给 scoreRange>1 加部分
   certifier 门禁（候选差异 28→13），但未修完，未提交。标准 bulk 配置不受影响。
 
-### 7.16 酵母/小鼠原版 CPU 基线修正 + PE150 快速 stitch 修复（）
-- 修正 7.15 基线：7.15 的酵母/小鼠 CPU 是 （我们的 CPU 路径），
-  不是原版 。改用原版  重跑：
+### 7.16 酵母/小鼠原版 CPU 基线修正 + PE150 快速 stitch 修复（`bbb3230`）
+- 修正 7.15 基线：7.15 的酵母/小鼠 CPU 是 `STAR_cuda_solo_0diff --useMetal No`（我们的 CPU 路径），
+  不是原版 `STAR_cpu`。改用原版 `STAR_cpu` 重跑：
   - 小鼠 DRR091092：原版 CPU **114.181s**，GPU **31.510s** → **3.62×**；BAM L2/SJ/Gene/Log
     对原版 CPU **0-DIFF PASS**（10,592,188 qnames）。
   - 酵母 SRR30570751：原版 CPU **127.488s**，GPU **40.758s** → **3.13×**；修复后 BAM L2/SJ/Gene/Log
     对原版 CPU **0-DIFF PASS**（11,568,263 qnames）。
-- 根因/修复：酵母 PE150 命中  的 CPU fast-stitch 标志
-  () 和 SE window prune；我们的 CPU/GPU fallback 与原版
-   差 1,323 条。将这些 PE 长读长 fast-stitch 标志与 window prune 门禁为仅
-  （SE）启用，PE 走精确 vanilla stitch；SE 3B/500k 路径不变。
+- 根因/修复：酵母 PE150 命中 `readLength>=150` 的 CPU fast-stitch 标志
+  (`memo/dom/fail/edge/BB/FAC`) 和 SE window prune；我们的 CPU/GPU fallback 与原版
+  `STAR_cpu` 差 1,323 条。将这些 PE 长读长 fast-stitch 标志与 window prune 门禁为仅
+  `P.readNmates == 1`（SE）启用，PE 走精确 vanilla stitch；SE 3B/500k 路径不变。
   验证：酵母 CPU 56.965s、GPU 40.758s 均对原版 CPU 0-DIFF；500k PASS（8.166s）；
   32MB SJ/Gene/Chim PASS；PRJNA PE101/小鼠 PE100 低读长路径不变。
 - 最终二进制重新构建；这是对“CPU 基线必须是原版 STAR_cpu”的修正。
