@@ -1739,7 +1739,8 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
         // SE fast path when the run is paired (merged-length bounds differ).
         const bool gb_short_safe = gb_is_se ? (gb_pe_run || l_read < 150U)
                                              : (gb_pe_run && l_read < 301U);
-        if (((params.cert_flags & 16U) != 0U && (gb_is_se || l_read < 301U)) || gb_short_safe) { sum.fast_ok = 0U; sum.fast_pad = 0U; return; }
+        const bool gb_sg_pe_fast = ((params.cert_flags & 128U) != 0U);
+        if (!gb_sg_pe_fast && (((params.cert_flags & 16U) != 0U && (gb_is_se || l_read < 301U)) || gb_short_safe)) { sum.fast_ok = 0U; sum.fast_pad = 0U; return; }
     } // small-genome / short-read safe gate (PE <150bp or SE <150bp)
     if (sum.overflow != 0U || sum.n_p == 0U || sum.n_p > 64U) { sum.fast_pad = 1U; return; }
     const gb_u32 rt_sjdb_ov_min = (params.align_sjdb_overhang_min > 0U) ? params.align_sjdb_overhang_min : 3U;
@@ -2558,7 +2559,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
     }
 
     const bool any_spliced = any_crossing_sj || any_novel_sj;
-    if ((params.cert_flags & 16U) != 0U && !is_se && l_read >= 301U && any_spliced) {
+    if (((params.cert_flags & 16U) != 0U || (params.cert_flags & 128U) != 0U) && !is_se && any_spliced) {
         sum.fast_pad = 6U;
         return;
     }

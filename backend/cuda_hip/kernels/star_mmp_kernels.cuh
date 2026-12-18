@@ -95,6 +95,14 @@ GPUBIO_GLOBAL void star_mmp_certify_contig_kernel(
         meta, sa_view, g1_base, (meta.sjdb_n > 0U ? sj_table : nullptr),
         seq_flat, gb_u64(read_offsets[r_idx]),
         l_read, l_m0, (kflags.use_vec64 != 0U), seed_in, sum, params);
+    if (sum.fast_ok != 0U && (params.cert_flags & 128U) != 0U &&
+        l_m0 < l_read && l_read < 301U && sum.fast_t_span > l_read) {
+        sum.fast_ok = 0U;
+        sum.fast_pad = 7U;
+        sum.fast_t_span = 0U;
+        sum.fast_g_left = 0ULL;
+        sum.fast_g_right = 0ULL;
+    }
     if (sum.fast_ok != 0U) {
         summaries[r_idx] = sum;
     } else {

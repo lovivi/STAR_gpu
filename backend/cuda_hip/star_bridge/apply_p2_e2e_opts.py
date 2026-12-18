@@ -60,7 +60,8 @@ def main():
         "                                                | ((P.alignSplicedMateMapLmin > 0) ? 4U : 0U)\n"
         "                                                | (((P.pSolo.type != 0) && (P.readNmates == 1)) ? 8U : 0U)\n"
         "                                                | ((mapGen.nGenome < 500000000ULL && P.pCh.segmentMin == 0 && P.peOverlap.NbasesMin == 0) ? 16U : 0U)\n"
-        "                                                | ((P.readNmates == 2) ? 32U : 0U);  // bit3: STARsolo primary SE; bit4: small-genome safe; bit5: PE mode"
+        "                                                | ((P.readNmates == 2) ? 32U : 0U)\n"
+        "                                                | (((mapGen.nGenome < 500000000ULL) && (P.readNmates == 2) && (P.pCh.segmentMin == 0) && (P.peOverlap.NbasesMin == 0)) ? 128U : 0U);  // bit3: STARsolo primary SE; bit4: small-genome safe; bit5: PE mode; bit7: small-genome PE fast contig"
     )
     assert old_sp_anchor in src, "seed_params.max_seeds_per_read anchor not found"
     src = src.replace(old_sp_anchor, new_sp_block, 1)
