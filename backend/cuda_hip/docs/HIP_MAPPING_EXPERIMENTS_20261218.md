@@ -293,6 +293,14 @@ Gate1 full 4 lanes (1x RTX 4090 D + 16T, local highspeeddata input, `--soloCBwhi
 
 Comparison to NVIDIA docs Parabricks v4.8.0 `RNA_fq2bam (STAR - Melanoma)` on internal 2/4 GPUs: 6.38/6.33 min (RTX PRO 6000), 7.35/6.43 min (RTX PRO 4500), 10.42/9.72 min (L4). Our gate1 mapping (8m46s) is faster than 2x/4x L4 and within ~1.19x of 2x RTX PRO 4500 / ~1.37x of 2x RTX PRO 6000, despite 1x 4090 D; total wall 12m42s includes 3m52s Solo counting with `--soloCBwhitelist None` (no GEM-X whitelist) and excludes BAM/markdup output, so total is not directly comparable to `rna_fq2bam`.
 
+## GEM-X whitelist and gate exploration (top100k, gate2/gate3)
+
+- Derived barcode whitelists from 40M R1 reads (10M/lane; 1,245,118 distinct 16-mers): top10k/top100k/top1M. 20M L001 tests: valid barcode rates 90.6/95.7/98.6%; wall 19.44/18.38/20.03 s (None 22.01 s); mapping stats identical.
+- Full 4-lane gate1 + top100k: mapping 481 s, Solo post-map 16 s, total 501.2 s (8m21s), valid barcodes 95.5%, estimated cells 1492; mapping stats and SJ 0-DIFF vs stable, Solo differs as expected from whitelist. vs gate1+None (mapping 526 s, Solo 232 s, total 762.6 s): mapping -8.6%, Solo -93%, total -34.2%. Top100k is a data-derived whitelist, not the official GEM-X whitelist.
+- Gate2 (`n_um1<=2`): full fast hits 252,467,639 (33.8%) vs gate1 229,150,747; full mapping stats match stable (unique 606,573,791 / multi 121,719,702), SJ/Solo identical to gate1 with top100k; total 494.2 s (8m14s) vs gate1 501.2 s (8m21s), ~1.4% wall; 20M cpuConsume 11.37 s vs 11.63 s.
+- Gate3 (`n_um1<=8`): fast hits 304,602,371 (40.8%), but 3 multi->unique diffs on full (unique 606,573,794 / multi 121,719,699); rejected. No-gate fast3 49.4% had 5 diffs.
+- Production remains gate1 (`v0.1.3`); gate2 (`exp/gemx-gate2` f128fee) is a small-gain optional experimental branch; gate3 (`exp/gemx-gate3` b8e7768) rejected. Official GEM-X whitelist/Cell Ranger 8.0.0 still needed for a truly official STARsolo total; with top100k total 8m21s is within official 6.38-10.42 min range on 1x 4090D (faster than 2x/4x L4, ~1.14x of 2x RTX PRO 4500, ~1.31x of 2x RTX PRO 6000).
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
