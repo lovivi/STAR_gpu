@@ -301,6 +301,16 @@ Comparison to NVIDIA docs Parabricks v4.8.0 `RNA_fq2bam (STAR - Melanoma)` on in
 - Gate3 (`n_um1<=8`): fast hits 304,602,371 (40.8%), but 3 multi->unique diffs on full (unique 606,573,794 / multi 121,719,699); rejected. No-gate fast3 49.4% had 5 diffs.
 - Production remains gate1 (`v0.1.3`); gate2 (`exp/gemx-gate2` f128fee) is a small-gain optional experimental branch; gate3 (`exp/gemx-gate3` b8e7768) rejected. Official GEM-X whitelist/Cell Ranger 8.0.0 still needed for a truly official STARsolo total; with top100k total 8m21s is within official 6.38-10.42 min range on 1x 4090D (faster than 2x/4x L4, ~1.14x of 2x RTX PRO 4500, ~1.31x of 2x RTX PRO 6000).
 
+## Parabricks 4.7.1 local full-dataset bench (GEM-X)
+
+Ran NVIDIA Parabricks 4.7.1 SIF on the same GEM-X Melanoma data on 1x RTX 4090 D + 16T, Droplet/STARsolo, inputs R2(cDNA)->R1(barcode), derived top100k whitelist, `--no-markdups`, 4 lanes in one run, 1 GPU.
+
+- 1M plain paired R1/R2 (no solo): exit 0, no OOM; wall 269 s, mapping 194 s, 17.56 M reads/hr (28 bp R1 as mate -> pathological).
+- 1M Droplet R2->R1: exit 0, no OOM; wall 120 s, mapping 52 s, 58.06 M reads/hr; avg length 90, unique 79.0%/multi 18.2%. R1->R2 wrong order maps 28 bp read (76% too short).
+- 5M Droplet: exit 0, no OOM; wall 135 s, mapping 77 s, 204.55 M reads/hr; unique 79.0%/multi 18.3%.
+- Full 4-lane Droplet: exit 0, no OOM; wall 1h06m07s (3967 s); mapping 50m22s (846.13 M reads/hr); sorting+BQSR/BAM ~15m; BAM 42 GB; max RSS 145.3 GB; input 746,942,959 reads; unique 589,691,101 (78.95%), multi 137,492,509 (18.41%), too short 16,938,985 (2.27%); Solo nCellBarcodes 96,109.
+- Same data on our software: gate1+top100k total 501.2 s / mapping 481 s / Solo 16 s (no BAM/BQSR) -> mapping 6.28x, total 7.91x faster than local Parabricks 4.7.1; gate1+None total 762.6 s. Official 4.8.0 on 2/4 RTX PRO 6000/4500/L4 6.38-10.42 min; local 4.7.1/1x4090D 66 min does not reproduce official time (version/hardware/mode differ). Logs: K `parabricks_melanoma_10x/results/parabricks_4.7.1_full_solo_swap/`.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
