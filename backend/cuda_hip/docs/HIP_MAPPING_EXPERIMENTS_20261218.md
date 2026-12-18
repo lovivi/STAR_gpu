@@ -242,6 +242,10 @@ Branch `exp/se-lb-kernel` commit `bf8f1ca` adds a production GPU LB kernel (`sta
 
 The offline same-diagonal multi-candidate replay (101,433 windows) has 0 mismatches in score, coordinates, lengths, nMatch and nMM, but 14,743 nUnique mismatches and 814 expected multi-transcript windows (73 of them also nUnique mismatches). Debug examples: record 3 has GPU nUnique 0 vs reference 1 with candidates rep 624/1 (full coalesced unique count 1); record 8 has GPU 1 vs reference 0 with candidates rep 1/711. The mismatch is caused by prefix scoring/tie-breaking between overlapping candidates with equal score/gLength and by STAR's transcript selection order, not by extension scoring. Reproducing nUnique/nWinTr requires matching STAR's equal-score transcript selection and multi-transcript enumeration; the GPU scorer is not yet a drop-in for full transcript semantics. Class 1 (same-diagonal) is also only a small share of the remaining CPU window cost; class 2 cross-diagonal windows remain the main target.
 
+## Cross-diagonal transcript-source analysis
+
+Per-window stats now include secondSingle and nAbove (number of single-candidate extensions within 1 of the best score) for 605,015 cross-diagonal windows. Of the 295,162 nWinTr==1 windows, 284,651 (96.4%) have only one single candidate within range; 10,511 have multiple. Of the 309,853 nWinTr>1 windows, 210,352 (67.9%) have only one single candidate within range, so their additional transcripts must come from multi-candidate stitching. Therefore a single-candidate fast path cannot reproduce nWinTr for the majority of multi-transcript cross-diagonal windows; a full GPU scorer must implement multi-seed transcript enumeration and STAR equal-score/tie selection, not just single-candidate extension.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
