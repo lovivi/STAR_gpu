@@ -270,6 +270,10 @@ Branch `exp/prjna-clinical-fast` commit `4ed8a7b` adds cert_flags bit8 for PE ru
 
 Experimental branch `exp/winbound-scan` raised the `GPUBIO_WIN_BOUND_SCAN` cap for 5M single-process A/B runs. All scan values were 0-DIFF. Win-bound on/off `stitchPieces` time ratios: scan64 ~0.949 (two interleaved runs), scan32 ~0.958, scan128 ~0.969, scan256 ~0.970; scan64 gives the largest win-bound benefit, scan256 is slower. The default scan64 remains best and production is unchanged.
 
+## Surviving-window nWinTr distribution (5M)
+
+Extended the local StitchDiag counters (GPUBIO_DIAG_STITCH, periodic print) to split stitched SE windows by nWA and nWinTr. In a 5M sample with default win-bound: nWA>=2 stitched windows ~3.84M, of which nWinTr==1 2.223M (57.9%) and nWinTr>1 1.617M (42.1%); nWA==1 stitched windows 6.76M, all nWinTr==1. Surviving windows are therefore enriched in single-transcript cases (all-cross-window reference had 48.8% nWinTr==1). A safe nWinTr==1 certifier for nWA>=2 could target up to ~58% of the expensive stitched windows, but the earlier cross-diagonal data showed 67.9% of nWinTr>1 windows also have only one single candidate within range, so a simple single-candidate check is insufficient; a tighter multi-candidate bound is required.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
