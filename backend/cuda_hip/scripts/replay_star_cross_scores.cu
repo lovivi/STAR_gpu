@@ -92,7 +92,7 @@ int main(int argc,char** argv){
     std::ofstream stats;
     if (const char* sp = std::getenv("CROSS_STATS")) {
         stats.open(sp);
-        stats << "read\tnwa\texpScore\tbestSingle\tanyMatch\tbestMatch\tnWinTr\tnUnique\n";
+        stats << "read\tnwa\texpScore\tbestSingle\tsecondSingle\tnAbove\tanyMatch\tbestMatch\tnWinTr\tnUnique\n";
     }
     std::vector<MRec> recs; std::vector<MCand> cands; std::vector<Res> expected;
     U total=0, singleMatch=0, needsMulti=0, bestMatch=0, bestMismatch=0, roMismatch=0, lenMismatch=0;
@@ -111,6 +111,7 @@ int main(int argc,char** argv){
             const Res& b=expected[i];
             bool any=false;
             long long bestScore=-9223372036854775807LL; Res best{};
+            long long secondScore=-9223372036854775807LL;
             for(U k=0;k<recs[i].nwa;++k){
                 const Res& a=got[recs[i].candStart+k];
                 if(a.maxScore>bestScore || (a.maxScore==bestScore && a.gLength<best.gLength)){bestScore=a.maxScore; best=a;}
@@ -119,6 +120,12 @@ int main(int argc,char** argv){
                    a.nMM==b.nMM && a.nExons==b.nExons && a.roStr==b.roStr &&
                    a.roStart==b.roStart && a.iFrag==b.iFrag && a.Str==b.Str &&
                    a.nUnique==b.nUnique){any=true;}
+            }
+            U nAbove=0U;
+            for(U k=0;k<recs[i].nwa;++k){
+                const Res& a=got[recs[i].candStart+k];
+                if(a.maxScore < bestScore) { if(a.maxScore>secondScore) secondScore=a.maxScore; }
+                if(a.maxScore >= bestScore-1LL) ++nAbove;
             }
             if(any) ++singleMatch; else ++needsMulti;
             bool bestMatchBool = (best.maxScore==b.maxScore && best.rStart==b.rStart && best.gStart==b.gStart &&
@@ -129,7 +136,8 @@ int main(int argc,char** argv){
             if(bestMatchBool) ++bestMatch; else ++bestMismatch;
             if(stats.is_open()) {
                 stats << (recs[i].read + 1) << '\t' << recs[i].nwa << '\t' << b.maxScore << '\t'
-                      << best.maxScore << '\t' << (any ? 1 : 0) << '\t' << (bestMatchBool ? 1 : 0)
+                      << best.maxScore << '\t' << secondScore << '\t' << nAbove << '\t'
+                      << (any ? 1 : 0) << '\t' << (bestMatchBool ? 1 : 0)
                       << '\t' << b.nWinTr << '\t' << b.nUnique << '\n';
             }
         }
