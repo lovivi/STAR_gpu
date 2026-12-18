@@ -320,6 +320,16 @@ Full GEM-X Melanoma (746,942,959 reads), 1x RTX 4090 D + 16T host, same GRCh38 G
 - Parabricks 4.7.1 Droplet/top100k full (1 GPU, BAM+BQSR, 42GB BAM): mapping 3022 s (50m22s), total 3967 s (66m07s), mapping speed 846.13 M reads/hr; exit 0/no OOM; 2.01x slower total / 1.65x slower mapping than vanilla CPU STAR on the same host, and 7.91x slower total / 6.28x slower mapping than our GPU (extra sort/BAM/BQSR ~15m).
 - Official 4.8.0 docs 2/4 GPU 6.38-10.42 min; STAR remains 2.7.2a; 4.8.0 release notes do not claim STAR/rna_fq2bam speedup (4.7.1 did have "rna_fq2bam performance improvement through code optimization"). 1x 4090D 48GB raw specs comparable or better than 2x L4, so local Parabricks 4.7.1 66m vs official 2xL4 10.42m is not explained by hardware alone; official mode/params/whitelist/output unknown. Results in K `results/THREE_WAY_GEMX_CPU_GPU_PB471.txt`.
 
+## Parabricks 4.7.1 community-parameter audit (20M GEM-X subset)
+
+GEM-X 20M subset (R2 cDNA 90bp, R1 barcode 28bp), STARsolo Droplet/top100k, 1x RTX 4090D + 32 logical CPUs (16T baseline), BAM+BQSR (`--no-markdups`), all configs exit 0/no OOM and identical mapping stats (unique 15,794,351; multi 3,668,489; too short 460,963).
+
+- default (auto 3 streams x 4 threads): wall 241 s; mapping 171 s; 387.10 M reads/hr; max RSS 106.7 GB; sampled GPU peak <=54%.
+- `--num-threads 16`: wall 224 s; mapping 151 s; 436.36 M reads/hr; RSS 110.1 GB.
+- `--num-threads 16 --num-streams-per-gpu 2 --gpuwrite --gpusort`: wall 209.5 s; mapping 138 s; 480.00 M reads/hr; RSS 110.8 GB; GPU peak 70%. Best on this host: mapping -19.3%, wall -13.1%, throughput +24.0% vs default.
+- `--num-threads 128 --num-streams-per-gpu 1 --gpuwrite --gpusort`: wall 911 s; mapping 706 s; 85.92 M reads/hr; RSS 154.6 GB (near host limit); GPU peak 79%. 5.1x slower mapping than best: 128 threads overload 32 logical CPUs and 1 stream underutilizes. Community 128-thread recommendations assume larger CPU hosts.
+- Community tuning yields only ~13% wall gain here; does not explain official 6.38-10.42 min vs CPU STAR 32m56s / our GPU 8m21s / local 4.7.1 default 66m07s. CPU thread/RAM, mode (plain vs STARsolo), version (4.7.1 vs 4.8.0), GPU count and official Perflab parameters remain confounders. Community evidence gathered: forum 277323 default 4-GPU 45min->5-7min but pipeline flags both 1.5h; nf-core/rnaseq #1739 real data ~4 days->10h with OOM caveat; Tracer/Superfluid L40S 50-67% runtime reduction, multi-GPU no benefit; forum 267677 BQSR CPU coupling, 278918 STAR 2.7.2a, 375099 GPU-STAR illegal access at ~1M collapsed junctions. Results/logs: K `results/parabricks_tune20m_20m/`, `results/THREE_WAY_GEMX_CPU_GPU_PB471.txt`.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
