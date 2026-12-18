@@ -2749,7 +2749,8 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
         if (l_m0 == 0U || l_m0 > l_read) l_m0 = l_read;
         const bool is_se      = (l_m0 >= l_read);
         const bool gb_pe_run  = ((params.cert_flags & 32U) != 0U);
-        const bool gb_short_safe = is_se ? (gb_pe_run || l_read < 150U)
+        const bool gb_solo_se_short = ((params.cert_flags & 8U) != 0U) && is_se && !gb_pe_run;
+        const bool gb_short_safe = is_se ? (gb_pe_run || (l_read < 150U && !gb_solo_se_short))
                                           : (gb_pe_run && l_read < 301U);
         if (gb_short_safe) { __syncthreads(); continue; }
         bool valid_read = (sum.fast_ok == 0U && sum.overflow == 0U && sum.n_p > 0U && sum.n_p <= 64U) &&

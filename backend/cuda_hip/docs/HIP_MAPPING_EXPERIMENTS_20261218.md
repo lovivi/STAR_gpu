@@ -274,6 +274,17 @@ Experimental branch `exp/winbound-scan` raised the `GPUBIO_WIN_BOUND_SCAN` cap f
 
 Extended the local StitchDiag counters (GPUBIO_DIAG_STITCH, periodic print) to split stitched SE windows by nWA and nWinTr. In a 5M sample with default win-bound: nWA>=2 stitched windows ~3.84M, of which nWinTr==1 2.223M (57.9%) and nWinTr>1 1.617M (42.1%); nWA==1 stitched windows 6.76M, all nWinTr==1. Surviving windows are therefore enriched in single-transcript cases (all-cross-window reference had 48.8% nWinTr==1). A safe nWinTr==1 certifier for nWA>=2 could target up to ~58% of the expensive stitched windows, but the earlier cross-diagonal data showed 67.9% of nWinTr>1 windows also have only one single candidate within range, so a simple single-candidate check is insufficient; a tighter multi-candidate bound is required.
 
+## GEM-X 10x Melanoma benchmark: 90 bp SE fast paths
+
+Dataset: `10k Human DTC Melanoma, Chromium GEM-X Single Cell 3'` (10x; 4 lanes; R1 28 bp = 16 bp CB + 12 bp UMI, R2 90 bp cDNA; 746,942,959 reads). NVIDIA docs use this dataset for `RNA_fq2bam (STAR - Melanoma)` (Parabricks v4.8.0, internal nodes): 2/4 GPUs 6.38/6.33 min (RTX PRO 6000), 7.35/6.43 min (RTX PRO 4500), 10.42/9.72 min (L4); exact Perflab command/params are not public.
+
+Stable production had 0 fast hits on this data: the 90 bp R2 triggers the SE `<150 bp` safe gate, so all reads use CPU fallback. Branch `exp/gemx-90bp-fast`:
+- GPU fast contig/rescue enabled for STARsolo primary SE (cert_flags bit3) in `star_mmp_ops_gpu.cuh`/`star_mmp_kernels.cuh`.
+- CPU `stitchWindowAligns` internal gates (memo/dominance/fail/edge/B&B) and window preprocessing (nWA==1 inline/prune, nWA>=2 coalescing, win-bound, envelope prune, win-order) allow STARsolo SE read length >=64 bp in `apply_stitch_opts.py`.
+- 1M/20M (L001) parity: Solo.out/SJ/Log mapping stats 0-DIFF vs stable baseline.
+- 20M timing: stable wall 24.73 s / cpuConsume 13.76 s / fast hits 0; GPU-fast-only 22.42 s / 12.22 s / 49.5%; +CPU internal 21.76 s / 11.82 s; +window preprocessing 21.66 s / 11.38 s (wall -12.4%, CPU -17.3%).
+- Full 4-lane fast3: 746,942,959 reads; fast hits 369,102,329 (49.4%); mapping 13:20:45-13:28:56 = 491 s (8m11s), mapping speed 3683.55 M reads/hr, cpuConsume 483.4 s, GPU kernel 180.9 s, prodLoad 389.8 s; Solo post-map 13:28:57-13:32:55 = 238 s; total wall 732.26 s (12m12s). Solo used `--soloCBwhitelist None` (GEM-X whitelist not locally available), so Solo overhead is not Cell Ranger-equivalent; mapping alone is 8.18 min on 1x RTX 4090 D + 16T, between official 2x RTX PRO 4500 (7.35 min) and 2x L4 (10.42 min), ~28% slower than 2x RTX PRO 6000 (6.38 min). Output `--outSAMtype None` (no BAM/markdup); full stable-baseline parity run pending.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.

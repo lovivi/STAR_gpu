@@ -1737,7 +1737,8 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
         const bool gb_pe_run = ((params.cert_flags & 32U) != 0U);
         // PE-run merged queries are SE-shaped; do not certify them with the
         // SE fast path when the run is paired (merged-length bounds differ).
-        const bool gb_short_safe = gb_is_se ? (gb_pe_run || l_read < 150U)
+        const bool gb_solo_se_short = ((params.cert_flags & 8U) != 0U) && gb_is_se && !gb_pe_run;
+        const bool gb_short_safe = gb_is_se ? (gb_pe_run || (l_read < 150U && !gb_solo_se_short))
                                              : (gb_pe_run && l_read < 301U);
         const bool gb_sg_pe_fast = ((params.cert_flags & 128U) != 0U);
         if (!gb_sg_pe_fast && (((params.cert_flags & 16U) != 0U && (gb_is_se || l_read < 301U)) || gb_short_safe)) { sum.fast_ok = 0U; sum.fast_pad = 0U; return; }
