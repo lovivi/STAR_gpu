@@ -311,6 +311,15 @@ Ran NVIDIA Parabricks 4.7.1 SIF on the same GEM-X Melanoma data on 1x RTX 4090 D
 - Full 4-lane Droplet: exit 0, no OOM; wall 1h06m07s (3967 s); mapping 50m22s (846.13 M reads/hr); sorting+BQSR/BAM ~15m; BAM 42 GB; max RSS 145.3 GB; input 746,942,959 reads; unique 589,691,101 (78.95%), multi 137,492,509 (18.41%), too short 16,938,985 (2.27%); Solo nCellBarcodes 96,109.
 - Same data on our software: gate1+top100k total 501.2 s / mapping 481 s / Solo 16 s (no BAM/BQSR) -> mapping 6.28x, total 7.91x faster than local Parabricks 4.7.1; gate1+None total 762.6 s. Official 4.8.0 on 2/4 RTX PRO 6000/4500/L4 6.38-10.42 min; local 4.7.1/1x4090D 66 min does not reproduce official time (version/hardware/mode differ). Logs: K `parabricks_melanoma_10x/results/parabricks_4.7.1_full_solo_swap/`.
 
+## Complete GEM-X three-way validation: CPU STAR vs our GPU vs Parabricks 4.7.1
+
+Full GEM-X Melanoma (746,942,959 reads), 1x RTX 4090 D + 16T host, same GRCh38 GENCODEv50 index and STARsolo CB_UMI_Simple/top100k derived whitelist for CPU and GPU; all CPU/GPU use STAR 2.7.11b, outSAMtype None, no BAM/BQSR.
+
+- CPU STAR 16T full: mapping 1828 s (30m28s), Solo post-map 102 s, real wall 1976 s (32m56s); mapping speed 1391.10 M reads/hr; unique 606,573,791 (81.21%), multi 121,719,702 (16.30%), too short 16,861,610 (2.26%).
+- Our GPU gate1+top100k full: mapping 481 s (8m01s), Solo 16 s, total 501.2 s (8m21s); full Solo/SJ/Log 0-DIFF vs CPU STAR; mapping 3.80x faster and total 3.94x faster than CPU STAR.
+- Parabricks 4.7.1 Droplet/top100k full (1 GPU, BAM+BQSR, 42GB BAM): mapping 3022 s (50m22s), total 3967 s (66m07s), mapping speed 846.13 M reads/hr; exit 0/no OOM; 2.01x slower total / 1.65x slower mapping than vanilla CPU STAR on the same host, and 7.91x slower total / 6.28x slower mapping than our GPU (extra sort/BAM/BQSR ~15m).
+- Official 4.8.0 docs 2/4 GPU 6.38-10.42 min; STAR remains 2.7.2a; 4.8.0 release notes do not claim STAR/rna_fq2bam speedup (4.7.1 did have "rna_fq2bam performance improvement through code optimization"). 1x 4090D 48GB raw specs comparable or better than 2x L4, so local Parabricks 4.7.1 66m vs official 2xL4 10.42m is not explained by hardware alone; official mode/params/whitelist/output unknown. Results in K `results/THREE_WAY_GEMX_CPU_GPU_PB471.txt`.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
