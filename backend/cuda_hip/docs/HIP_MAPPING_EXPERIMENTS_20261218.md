@@ -266,6 +266,10 @@ Main commit `6e831b5` extends cert_flags bit7 from small-genome PE to all non-ch
 
 Branch `exp/prjna-clinical-fast` commit `4ed8a7b` adds cert_flags bit8 for PE runs with chimeric/peOverlap enabled and applies the same any_spliced/tspan/n_a>32 gates with rescue/multimap gated. PRJNA500k clinical run hung in mapping (19 minutes, ~102% CPU, no progress, 4KB BAM) and was killed. The log shows alignIntronMax=100000 redefining winBinNbits=16, winFlankNbins=2 and winAnchorDistNbins=4, unlike the default window parameters under which the validated fast paths run; the fast contig path is not safe for this configuration. Valid BAM-output bounded tests: 100/1k/10k/100k reads complete with only 3/26/249/2,580 fast hits (about 1.5% at 100k), while 250k reads segfault and 500k hangs. The low coverage plus crash confirm the clinical fast path is not viable. Not merged; PRJNA clinical remains gated and the stable production path remains `bae69a5`.
 
+## Win-bound scan length A/B (no change)
+
+Experimental branch `exp/winbound-scan` raised the `GPUBIO_WIN_BOUND_SCAN` cap for 5M single-process A/B runs. All scan values were 0-DIFF. Win-bound on/off `stitchPieces` time ratios: scan64 ~0.949 (two interleaved runs), scan32 ~0.958, scan128 ~0.969, scan256 ~0.970; scan64 gives the largest win-bound benefit, scan256 is slower. The default scan64 remains best and production is unchanged.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
