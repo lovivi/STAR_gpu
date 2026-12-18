@@ -264,7 +264,7 @@ Main commit `6e831b5` extends cert_flags bit7 from small-genome PE to all non-ch
 
 ## Clinical/chimeric PE fast-path attempt (PRJNA, abandoned)
 
-Branch `exp/prjna-clinical-fast` commit `4ed8a7b` adds cert_flags bit8 for PE runs with chimeric/peOverlap enabled and applies the same any_spliced/tspan/n_a>32 gates with rescue/multimap gated. PRJNA500k clinical run hung in mapping (19 minutes, ~102% CPU, no progress, 4KB BAM) and was killed. The log shows alignIntronMax=100000 redefining winBinNbits=16, winFlankNbins=2 and winAnchorDistNbins=4, unlike the default window parameters under which the validated fast paths run; the fast contig path is not safe for this configuration. Not merged; PRJNA clinical remains gated and the stable production path remains `bae69a5`.
+Branch `exp/prjna-clinical-fast` commit `4ed8a7b` adds cert_flags bit8 for PE runs with chimeric/peOverlap enabled and applies the same any_spliced/tspan/n_a>32 gates with rescue/multimap gated. PRJNA500k clinical run hung in mapping (19 minutes, ~102% CPU, no progress, 4KB BAM) and was killed. The log shows alignIntronMax=100000 redefining winBinNbits=16, winFlankNbins=2 and winAnchorDistNbins=4, unlike the default window parameters under which the validated fast paths run; the fast contig path is not safe for this configuration. Valid BAM-output bounded tests: 100/1k/10k/100k reads complete with only 3/26/249/2,580 fast hits (about 1.5% at 100k), while 250k reads segfault and 500k hangs. The low coverage plus crash confirm the clinical fast path is not viable. Not merged; PRJNA clinical remains gated and the stable production path remains `bae69a5`.
 
 ## Single-window score bound: shadow only
 
