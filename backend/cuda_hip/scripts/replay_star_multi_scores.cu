@@ -125,7 +125,7 @@ int main(int argc,char** argv){
     std::ifstream sf(scoresPath,std::ios::binary), nf(namesPath,std::ios::binary);
     if(!sf || !nf) return 2;
     std::vector<MRec> recs; std::vector<MCand> cands; std::vector<Res> expected;
-    U total=0, coalesced=0, skipped=0, mismatches=0, scoreMismatches=0, roMismatch=0, lenMismatch=0, multiTr=0;
+    U total=0, coalesced=0, skipped=0, mismatches=0, scoreMismatches=0, roMismatch=0, lenMismatch=0, multiTr=0, nUniqueMismatch=0, multiTrUnique=0;
     U fieldMismatch[14]={0};
     auto compareBatch=[&](){
         if(recs.empty()) return;
@@ -160,6 +160,26 @@ int main(int argc,char** argv){
             check(11,(long long)a.Str,(long long)b.Str);
             check(12,(long long)a.nUnique,(long long)b.nUnique);
             if(b.nWinTr>1U) ++multiTr;
+            if(a.nUnique!=b.nUnique){
+                ++nUniqueMismatch;
+                if(b.nWinTr>1U) ++multiTrUnique;
+                if(nUniqueMismatch<=8){
+                    U postUnique=0;
+                    for(U k=0;k<recs[i].nwa;++k){
+                        const MCand& c=cands[recs[i].candStart+k];
+                        if(c.rep==1 && c.r>=a.rStart && c.r+c.len<=a.rStart+a.rLength) ++postUnique;
+                    }
+                    std::cerr<<"NUNIQ record="<<(total+i)<<" nwa="<<recs[i].nwa
+                        <<" gpu="<<a.nUnique<<" ref="<<b.nUnique<<" postUnique="<<postUnique
+                        <<" nWinTr="<<b.nWinTr<<" r="<<a.rStart<<"/"<<a.rLength
+                        <<" g="<<a.gStart<<"/"<<a.gLength<<" cands=";
+                    for(U k=0;k<recs[i].nwa && k<16;++k){
+                        const MCand& c=cands[recs[i].candStart+k];
+                        std::cerr<<"["<<c.r<<","<<c.len<<","<<c.rep<<","<<c.anchor<<","<<c.g<<"]";
+                    }
+                    std::cerr<<"\n";
+                }
+            }
             if(bad){
                 ++mismatches;
                 if(badScore) ++scoreMismatches;
@@ -207,7 +227,7 @@ int main(int argc,char** argv){
     compareBatch();
     CHECK(gpuFree(dGenome)); CHECK(gpuFree(dFwd)); CHECK(gpuFree(dRev)); CHECK(gpuFree(dPen));
     std::cout<<"records="<<total<<" coalesced_single="<<coalesced<<" skipped_multi="<<skipped
-             <<" mismatches="<<mismatches<<" score_mismatches="<<scoreMismatches<<" expected_multi_transcript_windows="<<multiTr<<" ro_str_mismatch="<<roMismatch<<" readlen_mismatch="<<lenMismatch;
+             <<" mismatches="<<mismatches<<" score_mismatches="<<scoreMismatches<<" nUnique_mismatches="<<nUniqueMismatch<<" multiTr="<<multiTr<<" multiTr_nUnique_mismatch="<<multiTrUnique<<" ro_str_mismatch="<<roMismatch<<" readlen_mismatch="<<lenMismatch;
     for(int k=0;k<14;++k) std::cout<<" f"<<k<<"="<<fieldMismatch[k];
     std::cout<<'\n';
     return mismatches || roMismatch || lenMismatch;
