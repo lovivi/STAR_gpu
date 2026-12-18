@@ -262,6 +262,10 @@ Main commit `71357eb` adds cert_flags bit7 for small-genome PE non-chimeric runs
 
 Main commit `6e831b5` extends cert_flags bit7 from small-genome PE to all non-chimeric PE runs, gates rescue/multimap for bit7, and adds an `n_a > 32` fallback for large-genome PE<150. Mouse DRR091092 full: fast hits 4,331,471 (37.3%), SJ/GeneCounts/Log 0-DIFF, BAM L2 PASS; production wall 19.85 s vs previous production 27.27 s (about 27% faster); repeat run 20.62 s also 0-DIFF/BAM L2 PASS. The first mouse fast-path version (no n_a gate) had 3 BAM L2 diffs (11029515 and 5779065 missing a second locus; 2144180 missing a spliced transcript); n_a values were 124/45/50, and the n_a>32 fallback removes all three while keeping gpu_lb enabled. Regressions with the new production binary: TAIR 2,090,815 hits / 0-DIFF, yeast 8,714,836 hits / 0-DIFF / BAM L2 PASS, 500k/5M, 32MB 2M and PRJNA500k 0-DIFF, full 3B wall 334.65 s and fast hits unchanged 179,513,944.
 
+## Clinical/chimeric PE fast-path attempt (PRJNA, abandoned)
+
+Branch `exp/prjna-clinical-fast` commit `4ed8a7b` adds cert_flags bit8 for PE runs with chimeric/peOverlap enabled and applies the same any_spliced/tspan/n_a>32 gates with rescue/multimap gated. PRJNA500k clinical run hung in mapping (19 minutes, ~102% CPU, no progress, 4KB BAM) and was killed. The log shows alignIntronMax=100000 redefining winBinNbits=16, winFlankNbins=2 and winAnchorDistNbins=4, unlike the default window parameters under which the validated fast paths run; the fast contig path is not safe for this configuration. Not merged; PRJNA clinical remains gated and the stable production path remains `bae69a5`.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
