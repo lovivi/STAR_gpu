@@ -2558,6 +2558,10 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
     }
 
     const bool any_spliced = any_crossing_sj || any_novel_sj;
+    if ((params.cert_flags & 16U) != 0U && !is_se && l_read >= 301U && any_spliced) {
+        sum.fast_pad = 6U;
+        return;
+    }
     if (!any_spliced) {
         if (is_se) {
             if (!has_g0[0] || (m_g0[0] + gb_u64(l_read)) > sj_lim) return;
