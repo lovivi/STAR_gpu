@@ -246,6 +246,10 @@ The offline same-diagonal multi-candidate replay (101,433 windows) has 0 mismatc
 
 Per-window stats now include secondSingle and nAbove (number of single-candidate extensions within 1 of the best score) for 605,015 cross-diagonal windows. Of the 295,162 nWinTr==1 windows, 284,651 (96.4%) have only one single candidate within range; 10,511 have multiple. Of the 309,853 nWinTr>1 windows, 210,352 (67.9%) have only one single candidate within range, so their additional transcripts must come from multi-candidate stitching. Therefore a single-candidate fast path cannot reproduce nWinTr for the majority of multi-transcript cross-diagonal windows; a full GPU scorer must implement multi-seed transcript enumeration and STAR equal-score/tie selection, not just single-candidate extension.
 
+## Small-genome PE150 fast-path experiment (yeast, not merged)
+
+Branch `exp/yeast-pe150-fast` commit `a3f1304` narrows the small-genome gate to short/SE reads so yeast PE150 can use the fast certifiers. Full yeast SRR30570751: fast hits 9,971,941 (81.2%), wall 38.93 s vs 42.05 s current production (~7.4% faster), but BAM L2 has 17 canonical diff qnames (14 both-multi different, 3 GPU extra mappings), SJ differs on 3 lines, and GeneCounts/Log differ (unique +9, multi -6, too many -2, unmapped too-short -1). CPU has 10 spliced and 4 indel reads among the diffs; GPU has 5 spliced and 0 indel. Restricting to the fast contig certifier only (rescue/multimap still small-genome-gated) gives 8,948,482 hits (72.8%) and still fails the same SJ diff. The failures therefore come from approximate multi-mapping/indel/spliced semantics in the fast certifier itself, not just rescue/multimap; the small-genome gate remains necessary for strict 0-DIFF. Not merged.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
