@@ -254,6 +254,10 @@ Branch `exp/yeast-pe150-fast` commit `a3f1304` narrows the small-genome gate to 
 
 Main commits `7467233`/`2f00a0d` enable the fast contig certifier for small-genome PE150 non-chimeric reads (rescue/multimap remain small-genome-gated), and force fallback whenever the read has any spliced candidate (`any_spliced`). Yeast SRR30570751 full: fast hits 8,714,836 (70.9%), SJ/GeneCounts/Log 0-DIFF, BAM L2 0 diffs; production binary wall 38.73 s vs same-condition baseline 40.63 s (about 4.7% faster; experiment run 39.34 s). The all-fast version (9,971,941 hits, 38.93 s) failed with 17 BAM L2 diffs; fast-contig-only still had 5 diffs, all CPU spliced alternatives, fixed by the any_spliced fallback. Regressions with the new production binary: 500k/5M Solo, 32MB 2M, TAIR10 and full 3B all 0-DIFF; full 3B wall 338.27 s, fast hits unchanged 179,513,944 (bit4=0 for GRCh38, so unaffected).
 
+## Safe small-genome PE100 fast path (TAIR10, merged)
+
+Main commit `71357eb` adds cert_flags bit7 for small-genome PE non-chimeric runs and enables the fast contig certifier for them (rescue/multimap remain small-genome-gated), with `any_spliced` fallback and an additional `fast_t_span > l_read` fallback for PE<150 (l_read<301). TAIR10 SRR4420293 full: fast hits 2,090,815 (12.7%), SJ/GeneCounts/Log 0-DIFF, wall 46.21 s vs baseline 46.93 s. Without the tspan gate, TAIR had 3,688,600 hits and 2 multi->unique diffs (reads 3280618/3670687; both tspan 276/1081 > read length 200, CPU had spliced transcripts), which the tspan fallback fixes. Regressions with the new production binary: yeast PE150 8,714,836 hits / 0-DIFF / BAM L2 PASS; 500k/5M Solo, 32MB 2M and full 3B all 0-DIFF; full 3B wall 334.83 s, fast hits unchanged 179,513,944.
+
 ## Single-window score bound: shadow only
 
 Artifacts: hip_iter_2346/wcost2.patch (timing), wcost3.patch (bound), wcost2/stderr, wcost3/stderr and m5/wcost3/stderr. Use GPUBIO_BUILD_WIN_COST=1 at build and unset GPUBIO_SKIP_FREEGEN at run to capture all 16 threads. The CPU probe observes windows after coalescing and existing pruning. No GPU scoring or pruning was enabled by this probe.
