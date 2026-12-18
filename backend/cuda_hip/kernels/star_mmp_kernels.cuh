@@ -958,7 +958,7 @@ void star_mmp_certify_multimap_warp_kernel(
     gb_u32* __restrict__ mm_counter,
     gb_u32 max_mm_loci)
 {
-    if ((params.cert_flags & 16U) != 0U) return; // small-genome safe gate
+    if ((params.cert_flags & (16U | 128U)) != 0U) return; // small-genome / PE safe gate
     const gb_u32 n_cand = mm_cand_cnt[0];
     if (n_cand == 0U) return;
 
@@ -2708,7 +2708,7 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
     SaView sa_view,
     const SjdbEntry* __restrict__ sj_table)
 {
-    if ((params.cert_flags & 16U) != 0U) return; // small-genome safe gate
+    if ((params.cert_flags & (16U | 128U)) != 0U) return; // small-genome / PE safe gate
     const gb_u32 n_rescue = rescue_cnt[0];
     if (n_rescue == 0U) return;
 
@@ -3745,7 +3745,7 @@ GPUBIO_GLOBAL void star_mmp_compact_merged_kernel(
     gb_u32* __restrict__ active_count_dev,
     gb_u32* __restrict__ active_merged_ids)
 {
-    if ((params.cert_flags & 16U) != 0U) return; // small-genome safe gate
+    if ((params.cert_flags & (16U | 128U)) != 0U) return; // small-genome / PE safe gate
     gb_u32 tid = blockIdx.x * blockDim.x + threadIdx.x;
     if (tid >= kflags.batch_read_count) return;
 
@@ -4414,7 +4414,7 @@ GPUBIO_GLOBAL void star_mmp_certify_se_multimap_warp_kernel(
     gb_u32* __restrict__ mm_counter,
     gb_u32 max_mm_loci)
 {
-    if ((params.cert_flags & 16U) != 0U) return; // small-genome safe gate
+    if ((params.cert_flags & (16U | 128U)) != 0U) return; // small-genome / PE safe gate
     const gb_u32 n_cand = mm_cand_cnt[0];
     if (n_cand == 0U) return;
 

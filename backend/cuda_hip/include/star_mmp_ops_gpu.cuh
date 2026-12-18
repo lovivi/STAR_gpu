@@ -1743,6 +1743,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
         if (!gb_sg_pe_fast && (((params.cert_flags & 16U) != 0U && (gb_is_se || l_read < 301U)) || gb_short_safe)) { sum.fast_ok = 0U; sum.fast_pad = 0U; return; }
     } // small-genome / short-read safe gate (PE <150bp or SE <150bp)
     if (sum.overflow != 0U || sum.n_p == 0U || sum.n_p > 64U) { sum.fast_pad = 1U; return; }
+    if ((params.cert_flags & 128U) != 0U && l_read < 301U && meta.n_genome >= 500000000ULL && sum.n_a > 32ULL) { sum.fast_pad = 8U; return; }
     const gb_u32 rt_sjdb_ov_min = (params.align_sjdb_overhang_min > 0U) ? params.align_sjdb_overhang_min : 3U;
     const gb_u64 rt_intron_max  = (params.align_intron_max > 0U) ? gb_u64(params.align_intron_max) : 655360ULL;
     const gb_u64 rt_mgap_max    = (params.align_mates_gap_max > 0U) ? gb_u64(params.align_mates_gap_max) : 655360ULL;
