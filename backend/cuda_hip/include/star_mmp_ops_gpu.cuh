@@ -2579,6 +2579,10 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
     }
     if (!any_spliced) {
         if (is_se) {
+            {
+                gb_u64 ab = anchor_g >> 16U, gb0 = m_g0[0] >> 16U;
+                if ((gb0 > ab ? (gb0 - ab) : (ab - gb0)) > 4ULL) return;
+            }
             if (!has_g0[0] || (m_g0[0] + gb_u64(l_read)) > sj_lim) return;
             gb_u8 mm_l = 0U, c_l0 = 0U, c_r0 = 0U;
             if (!check_contig_segment_mm(meta, g1_base, seq_base, read_off, l_read, s0_str,
@@ -2618,6 +2622,12 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
             }
             sum.fast_pad2        = no_chim_flag | tail_no_chim;
         } else {
+            {
+                gb_u64 ab = anchor_g >> 16U, gb0 = m_g0[0] >> 16U, gb1 = m_g0[1] >> 16U;
+                gb_u64 d0 = (gb0 > ab ? (gb0 - ab) : (ab - gb0));
+                gb_u64 d1 = (gb1 > ab ? (gb1 - ab) : (ab - gb1));
+                if (d0 > 4ULL && d1 > 4ULL) return;
+            }
             if (!has_g0[0] || !has_g0[1]) { sum.fast_pad = 17U; return; }
             gb_u64 g_left  = m_g0[0];
             gb_u64 g_right = m_g0[1];
@@ -2821,6 +2831,10 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
                              (is_novel[1] ? gb_u16((sj_mot[1] & 3U) << 2U) : gb_u16(0U));
         gb_u8  ok_code     = any_novel_sj ? 4U : 2U;
         if (is_se) {
+            {
+                gb_u64 ab = anchor_g >> 16U, gb0 = m_g0[0] >> 16U;
+                if ((gb0 > ab ? (gb0 - ab) : (ab - gb0)) > 4ULL) return;
+            }
             // Primary single-end (STARsolo): spliced unique fast paths (f2/f4) are only
             // certified when the seed topology is the default 7-piece layout. Extra split
             // pieces (n_p != 7) correlate with contiguous/shifted-splice alternatives that
@@ -2880,6 +2894,12 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
             }
             sum.fast_pad2        = no_chim_flag | tail_no_chim;
         } else {
+            {
+                gb_u64 ab = anchor_g >> 16U, gb0 = m_g0[0] >> 16U, gb1 = m_g0[1] >> 16U;
+                gb_u64 d0 = (gb0 > ab ? (gb0 - ab) : (ab - gb0));
+                gb_u64 d1 = (gb1 > ab ? (gb1 - ab) : (ab - gb1));
+                if (d0 > 4ULL && d1 > 4ULL) return;
+            }
             if (!has_g0[0] || !has_g0[1]) { sum.fast_pad = 17U; return; }
             gb_u64 L_beg = m_g0[0];
             gb_u64 L_end = (sj_cnt[0] == 2U) ? (m_g2[0] + gb_u64(len_L - sj2_sp[0]))
