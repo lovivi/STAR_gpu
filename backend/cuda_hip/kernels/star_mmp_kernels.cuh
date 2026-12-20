@@ -2564,6 +2564,11 @@ void star_mmp_certify_multimap_warp_kernel(
             // so Pass 2.5 skips merged peOverlap queries and CPU hits emitFastUniqueBAMv1 / use_merged_se_fast!
             if (n_keep_win == 1U && n_keep_loci == 1U) {
                 const FastMultimapLocus& lo = s_res[best_wi].loc;
+                // Exact 0-DIFF: direct contiguous unique emission is only safe for
+                // 0-mismatch candidates.  With mismatches a 1-bp indel / gap
+                // alignment in the same window can score higher (e.g. HCC1395
+                // 2.17M: 151M/5MM AS289 vs 75M1I75M/2MM AS291); let CPU stitch.
+                if (lo.mm_left != 0U || lo.mm_right != 0U) { rej_code = 33U; break; }
                 const bool h0  = (lo.sj_id0  != kNoSjId), h02 = (lo.sj2_id0 != kNoSjId);
                 const bool h1  = (lo.sj_id1  != kNoSjId), h12 = (lo.sj2_id1 != kNoSjId);
                 const gb_u32 len_L = (lo.str == 0U) ? l_m0 : l_m1;
