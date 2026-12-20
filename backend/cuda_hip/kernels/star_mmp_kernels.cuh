@@ -3769,30 +3769,21 @@ GPUBIO_GLOBAL void star_mmp_compact_merged_kernel(
         bool   do_skip   = false;
         if (can_skip || can_skip_mm) {
             bool inner_clean = ((p_sum.fast_clip_r0 | p_sum.fast_clip_l1) == 0U) && ((p_sum.fast_pad2 & 2U) == 0U) && (p_sum.fast_t_span == m_len_exp);
-            bool tail_ok     = ((p_sum.fast_pad2 & 4U) != 0U) && (!from_p2b || ow_ub_p == 0U) && (tot_mm <= 3U) && (m_len_exp > gb_u32(p_sum.fast_clip_l0) + gb_u32(p_sum.fast_clip_r1) + 20U);
             gb_u32 c_out_sum = gb_u32(p_sum.fast_clip_l0) + gb_u32(p_sum.fast_clip_r1);
             gb_u32 l_min_m   = (p_sum.fast_len_left < p_sum.fast_len_right) ? gb_u32(p_sum.fast_len_left) : gb_u32(p_sum.fast_len_right);
+            // Mac f3b9e1e: only unspliced, zero-MM, zero-clip, low-anchor merged
+            // queries with explicit non-chimera evidence may skip re-search.
+            // Spliced merged queries (fast_ok==2) must never be skipped: merged
+            // seed starts can discover alternative 2-splice/micro-exon isoforms.
             bool res_ow_ok   = from_p2b &&
+                               (ow_ub_p + 60U < m_len_exp) &&
                                (p_sum.fast_clip_l0 < 15U && p_sum.fast_clip_r1 < 15U) &&
                                (c_out_sum == 0U || (c_out_sum + 2U * tot_mm < 20U)) &&
                                (l_min_m > c_out_sum + ow_ub_p + 12U + rt_mm_range + 2U * tot_mm);
-            gb_u32 non_ov_end = (m_len_exp > gb_u32(p_sum.fast_len_left)) ? (m_len_exp - gb_u32(p_sum.fast_len_left)) : 0U;
-            bool mm_clip_ok   = (gb_u32(p_sum.fast_clip_l0) <= non_ov_end && gb_u32(p_sum.fast_clip_r1) <= non_ov_end);
-            // Strike 58B: Never skip clipped 0-MM reads when no_chim_p==0 (avoids 40K full CPU mRA->mapOneRead fallbacks!)
-            bool mm_skip_ok   = (p_sum.fast_clip_l0 < 15U && p_sum.fast_clip_r1 < 15U) && (can_skip
-                ? ((tot_mm == 0U && c_out_sum <= 14U && (!from_p2b || ow_ub_p == 0U || (c_out_sum == 0U && l_min_m > ow_ub_p + 12U + rt_mm_range))) || tail_ok || ((no_chim_p || res_ow_ok) && tot_mm <= 3U))
-                : (mm_clip_ok && (no_chim_p || res_ow_ok) && tot_mm <= 3U));
+            bool mm_skip_ok  = can_skip && (c_out_sum == 0U) && (tot_mm == 0U) &&
+                               (p_sum.n_a <= 200ULL) && (no_chim_p || res_ow_ok);
             bool skip_c = (p_sum.fast_ok == 1U) && inner_clean && mm_skip_ok;
-            bool sj_compat = (p_sum.fast_sj_id0 == p_sum.fast_sj_id1 && p_sum.fast_sj2_id0 == p_sum.fast_sj2_id1);
-            if (!sj_compat && p_sum.fast_ok == 2U && inner_clean && m_len_exp >= gb_u32(p_sum.fast_len_right) && (gb_u32(p_sum.fast_len_left) + gb_u32(p_sum.fast_len_right)) >= m_len_exp) {
-                gb_u32 ov_beg = m_len_exp - gb_u32(p_sum.fast_len_right);
-                gb_u32 ov_len = gb_u32(p_sum.fast_len_left) + gb_u32(p_sum.fast_len_right) - m_len_exp;
-                bool m0_out = (p_sum.fast_sj_id0 == kNoSjId) || (gb_u32(p_sum.fast_sj_split0) > 30U && gb_u32(p_sum.fast_sj_split0) + 12U < ov_beg && (p_sum.fast_sj2_id0 == kNoSjId || gb_u32(p_sum.fast_sj2_split0) + 12U < ov_beg));
-                gb_u32 m1_tail = (p_sum.fast_sj2_id1 != kNoSjId) ? (gb_u32(p_sum.fast_len_right) - gb_u32(p_sum.fast_sj2_split1)) : (gb_u32(p_sum.fast_len_right) - gb_u32(p_sum.fast_sj_split1));
-                bool m1_out = (p_sum.fast_sj_id1 == kNoSjId) || (m1_tail > 30U && gb_u32(p_sum.fast_sj_split1) > ov_len + 12U && (p_sum.fast_sj2_id1 == kNoSjId || gb_u32(p_sum.fast_sj2_split1) > ov_len + 12U));
-                sj_compat = (m0_out && m1_out);
-            }
-            bool skip_s = (p_sum.fast_ok == 2U) && inner_clean && sj_compat && mm_skip_ok;
+            bool skip_s = false;
             do_skip = (skip_c || skip_s);
         } else if (can_skip_rt && ((p_sum.fast_pad2 & 2U) == 0U) && tot_mm <= 3U &&
                    p_sum.fast_mm_left == p_sum.fast_mm_right &&
