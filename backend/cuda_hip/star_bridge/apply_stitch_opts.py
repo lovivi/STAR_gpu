@@ -2839,7 +2839,7 @@ extern "C" void gpubio_set_preresolved_sa(const uint64_t* ptr) {
             }'''
         sp = sp.replace(old_call, fast_nwa1, 1)
     a = "    bool useTwoPassPE = (readNmates == 2 && nW > 1 && nW <= kMaxWinLocalBuf);"
-    b = "    bool useTwoPassPE = (readLength[0] >= 150U) && (readNmates == 2 && nW > 1 && nW <= kMaxWinLocalBuf);"
+    b = "    bool useTwoPassPE = (P.pCh.segmentMin == 0) && (readLength[0] >= 150U) && (readNmates == 2 && nW > 1 && nW <= kMaxWinLocalBuf);"
     if a in sp: sp = sp.replace(a, b, 1)
     a = "    bool useWinOrder = (nW > 1 && nW <= kMaxWinLocalBuf);"
     b = "    bool useWinOrder = ((readLength[0] >= 150U) || (P.readNmates == 1 && P.pSolo.type != 0 && readLength[0] >= 64U)) && (nW > 1 && nW <= kMaxWinLocalBuf);"
