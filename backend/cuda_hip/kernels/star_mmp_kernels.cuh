@@ -3790,21 +3790,22 @@ GPUBIO_GLOBAL void star_mmp_compact_merged_kernel(
                    m_len_exp > gb_u32(p_sum.fast_len_left) && p_sum.fast_len_left == p_sum.fast_len_right) {
             gb_u32 s0 = m_len_exp - gb_u32(p_sum.fast_len_left);
             gb_u32 n_ov_rt = (gb_u32(p_sum.fast_len_left) > s0) ? (gb_u32(p_sum.fast_len_left) - s0) : 0U;
-            bool rt_res_ok = ((p_sum.fast_pad & 0x80000000U) != 0U) && (s0 < 15U) &&
+            // Mac c079797: read-through skip is limited to unspliced exact
+            // fast_ok==1, zero mismatch, <=200 anchors, explicit basis and
+            // sufficient window length proving the outside-window transcript
+            // cannot win the origin/read-through comparison.
+            bool rt_res_ok = ((p_sum.fast_pad & 0x80000000U) != 0U) &&
+                             (ow_ub_p + 60U < m_len_exp) &&
+                             (s0 < 15U) &&
                              (2U * s0 + 2U * gb_u32(p_sum.fast_mm_left) < 20U) &&
-                             (n_ov_rt > (p_sum.fast_pad & 0xFFFFU) + 12U + rt_mm_range + 2U * gb_u32(p_sum.fast_mm_left));
-            bool rt_tail_ok = ((p_sum.fast_pad2 & 4U) != 0U) && (tot_mm <= 3U) && (n_ov_rt > 20U) &&
-                              ((p_sum.fast_pad & 0x80000000U) != 0U) &&
-                              (n_ov_rt > (p_sum.fast_pad & 0xFFFFU) + 12U + rt_mm_range + 2U * gb_u32(p_sum.fast_mm_left));
-            bool rt_geom = (no_chim_p || rt_res_ok || rt_tail_ok) &&
+                             (n_ov_rt > ow_ub_p + 12U + rt_mm_range + 2U * gb_u32(p_sum.fast_mm_left));
+            bool rt_geom = (p_sum.fast_ok == 1U) && (p_sum.fast_mm_left == 0U) &&
+                           (p_sum.n_a <= 200ULL) && (no_chim_p || rt_res_ok) &&
                            ((p_sum.fast_clip_l0 | p_sum.fast_clip_r1) == 0U) &&
                            (gb_u32(p_sum.fast_clip_r0) == s0) && (gb_u32(p_sum.fast_clip_l1) == s0) &&
                            (p_sum.fast_g_left == p_sum.fast_g_right + gb_u64(s0));
             if (rt_geom) {
-                if (p_sum.fast_ok == 1U) do_skip = true;
-                else if (p_sum.fast_ok == 2U && p_sum.fast_sj_id0 != kNoSjId &&
-                         p_sum.fast_sj_id0 == p_sum.fast_sj_id1 &&
-                         p_sum.fast_sj2_id0 == kNoSjId && p_sum.fast_sj2_id1 == kNoSjId) do_skip = true;
+                do_skip = true;
             }
         }
         if (do_skip) {
