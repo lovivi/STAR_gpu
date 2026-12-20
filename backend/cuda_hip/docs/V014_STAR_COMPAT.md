@@ -35,10 +35,7 @@ Artifacts: `/path/to/scratch/paramcompat/v014_matrix/`, `v014_matrix_extra/`, lo
 
 ## Known differences / caveats (not correctness failures)
 
-1. **Internal automatic BAM sort tuning** (pre-existing GPU-port tuning, not a CLI parameter change):
-   - When `--outBAMsortingThreadN` is default (0): actual auto threads are `min(8, runThreadN)` vs upstream `min(6, runThreadN)`.
-   - When GPU active: auto `outBAMcoordNbins` is raised to `max(threads*16, 256)` (upstream `max(threads*3, outBAMsortingBinsN)`; default `outBAMsortingBinsN=50`). This was an earlier BAM-sort throughput tuning.
-   - Output BAMs are verified by canonical BAM L2 (0-DIFF); byte-level order/header is not guaranteed identical. If strict equality of effective automatic BAM bin/thread values is required, this needs a separate decision (would remove the 256-bin BAM-sort optimization).
+1. **BAM automatic defaults aligned to upstream**: the earlier GPU-port auto-tuning (`outBAMsortingThreadN=min(8,runThreadN)`, `outBAMcoordNbins>=256`) was reverted in this version. Effective defaults now match upstream STAR (`min(6,runThreadN)`; `outBAMcoordNbins=max(outBAMsortingBinsN, threads*3)`). Regression: 2M BAM SortedByCoordinate CPU 16.90s vs new GPU 4.39s (old 256-bin GPU build 4.47s under same external load, no regression); BAM L2 PASS vs both CPU and old build; SJ/GeneCounts equal.
 2. **STARsolo non-default modes**: `--soloFeatures Gene GeneFull` and `--soloCellFilter EmptyDrops_CR` are 0-DIFF but not faster on GPU than CPU in the 500k matrix (GeneFull ~90s both; EmptyDrops CR ~125s CPU vs ~170s GPU). Default `--soloFeatures Gene` still gives the documented speedup.
 3. Derived top100k whitelist is a benchmark dataset choice, **not** bundled/defaulted. Users must pass `--soloCBwhitelist` exactly as with upstream STAR. Official GEM-X whitelist remains unavailable.
 4. Performance measurements in this run were affected by external host load; use clean reference timings for GEM-X (gate2+top100k 494.2s) and 3B (334.65s).
