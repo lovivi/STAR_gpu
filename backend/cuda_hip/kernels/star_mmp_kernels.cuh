@@ -3780,8 +3780,8 @@ GPUBIO_GLOBAL void star_mmp_compact_merged_kernel(
             bool mm_clip_ok   = (gb_u32(p_sum.fast_clip_l0) <= non_ov_end && gb_u32(p_sum.fast_clip_r1) <= non_ov_end);
             // Strike 58B: Never skip clipped 0-MM reads when no_chim_p==0 (avoids 40K full CPU mRA->mapOneRead fallbacks!)
             bool mm_skip_ok   = (p_sum.fast_clip_l0 < 15U && p_sum.fast_clip_r1 < 15U) && (can_skip
-                ? ((tot_mm == 0U && c_out_sum <= 14U && (!from_p2b || ow_ub_p == 0U || (c_out_sum == 0U && l_min_m > ow_ub_p + 12U + rt_mm_range))) || tail_ok || ((no_chim_p || res_ow_ok) && tot_mm <= 6U))
-                : (mm_clip_ok && (no_chim_p || res_ow_ok) && tot_mm <= 6U));
+                ? ((tot_mm == 0U && c_out_sum <= 14U && (!from_p2b || ow_ub_p == 0U || (c_out_sum == 0U && l_min_m > ow_ub_p + 12U + rt_mm_range))) || tail_ok || ((no_chim_p || res_ow_ok) && tot_mm <= 3U))
+                : (mm_clip_ok && (no_chim_p || res_ow_ok) && tot_mm <= 3U));
             bool skip_c = (p_sum.fast_ok == 1U) && inner_clean && mm_skip_ok;
             bool sj_compat = (p_sum.fast_sj_id0 == p_sum.fast_sj_id1 && p_sum.fast_sj2_id0 == p_sum.fast_sj2_id1);
             if (!sj_compat && p_sum.fast_ok == 2U && inner_clean && m_len_exp >= gb_u32(p_sum.fast_len_right) && (gb_u32(p_sum.fast_len_left) + gb_u32(p_sum.fast_len_right)) >= m_len_exp) {
@@ -3794,7 +3794,7 @@ GPUBIO_GLOBAL void star_mmp_compact_merged_kernel(
             }
             bool skip_s = (p_sum.fast_ok == 2U) && inner_clean && sj_compat && mm_skip_ok;
             do_skip = (skip_c || skip_s);
-        } else if (can_skip_rt && ((p_sum.fast_pad2 & 2U) == 0U) && tot_mm <= 6U &&
+        } else if (can_skip_rt && ((p_sum.fast_pad2 & 2U) == 0U) && tot_mm <= 3U &&
                    p_sum.fast_mm_left == p_sum.fast_mm_right &&
                    m_len_exp > gb_u32(p_sum.fast_len_left) && p_sum.fast_len_left == p_sum.fast_len_right) {
             gb_u32 s0 = m_len_exp - gb_u32(p_sum.fast_len_left);
