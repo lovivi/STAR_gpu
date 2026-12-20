@@ -3444,6 +3444,10 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
             if (!any_sj) {
                 if (is_se) {
                     if (!has_g0[0] || (m_g0[0] + gb_u64(l_read)) > sj_lim) break;
+                    {
+                        gb_u64 ab = anchor_g >> 16U, gb0 = m_g0[0] >> 16U;
+                        if ((gb0 > ab ? (gb0 - ab) : (ab - gb0)) > 4ULL) break;
+                    }
                     gb_u8 mm_l = 0U, c_l0 = 0U, c_r0 = 0U;
                     if (!check_contig_segment_mm(meta, g1_base, seq_flat, read_off, l_read, s0_str,
                                                  0U, m_g0[0], l_read, mate_rmin[0], mate_rmax[0],
@@ -3479,6 +3483,12 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
                     summaries[r_idx] = sum;
                 } else {
                     if (!has_g0[0] || !has_g0[1]) break;
+                    {
+                        gb_u64 ab = anchor_g >> 16U, gb0 = m_g0[0] >> 16U, gb1 = m_g0[1] >> 16U;
+                        gb_u64 d0 = (gb0 > ab ? (gb0 - ab) : (ab - gb0));
+                        gb_u64 d1 = (gb1 > ab ? (gb1 - ab) : (ab - gb1));
+                        if (d0 > 4ULL && d1 > 4ULL) break;
+                    }
                     gb_u64 g_left = m_g0[0], g_right = m_g0[1];
                     if ((g_left + gb_u64(len_L)) > sj_lim || (g_right + gb_u64(len_R)) > sj_lim) break;
                     gb_u64 raw_diff = (g_right >= g_left) ? (g_right - g_left) : (g_left - g_right);
@@ -3543,6 +3553,10 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
                     // for exact STAR multimap selection; contiguous rescue (fast_ok=1) stays on.
                     if ((params.cert_flags & 8U) != 0U) break;
                     if (!has_sj[0]) break;
+                    {
+                        gb_u64 ab = anchor_g >> 16U, gb0 = m_g0[0] >> 16U;
+                        if ((gb0 > ab ? (gb0 - ab) : (ab - gb0)) > 4ULL) break;
+                    }
                     gb_u64 g_end = (sj_cnt[0] == 2U) ? (m_g2[0] + gb_u64(l_read - sj2_sp[0])) : (m_g1[0] + gb_u64(l_read - sj_sp[0]));
                     if (g_end > sj_lim) break;
                     const gb_u32 rt_mm_r = (params.out_filter_multimap_score_range > 0U) ? params.out_filter_multimap_score_range : 1U;
@@ -3598,6 +3612,12 @@ GPUBIO_GLOBAL void star_mmp_rescue_warp_kernel(
                     summaries[r_idx] = sum;
                 } else {
                     if (!has_g0[0] || !has_g0[1]) break;
+                    {
+                        gb_u64 ab = anchor_g >> 16U, gb0 = m_g0[0] >> 16U, gb1 = m_g0[1] >> 16U;
+                        gb_u64 d0 = (gb0 > ab ? (gb0 - ab) : (ab - gb0));
+                        gb_u64 d1 = (gb1 > ab ? (gb1 - ab) : (ab - gb1));
+                        if (d0 > 4ULL && d1 > 4ULL) break;
+                    }
                     gb_u64 L_beg = m_g0[0];
                     gb_u64 L_end = (sj_cnt[0] == 2U) ? (m_g2[0] + gb_u64(len_L - sj2_sp[0]))
                                  : has_sj[0]         ? (m_g1[0] + gb_u64(len_L - sj_sp[0])) : (m_g0[0] + gb_u64(len_L));
