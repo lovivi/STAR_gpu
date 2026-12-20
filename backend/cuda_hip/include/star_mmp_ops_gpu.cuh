@@ -2486,6 +2486,17 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
 
     bool   force_intron_d[2] = {false, false};
     bool   force_intron_a[2] = {false, false};
+    // Mac f3b9e1e: a 2-splice annotated chain with any soft-clip/shift on either
+    // splice boundary is not certifiable by the fast contiguous path; fall back
+    // to exact CPU stitching (prevents micro-exon/2-indel mismatches).
+    for (gb_u32 m = 0U; m < n_mates_chk; ++m) {
+        if (!has_sj[m] || is_novel[m]) continue;
+        if (sj_cnt[m] == 2U &&
+            (sh_l[m] > 0U || sh_r[m] > 0U || sh2_l[m] > 0U || sh2_r[m] > 0U)) {
+            sum.fast_pad = 6U;
+            return;
+        }
+    }
     if (any_crossing_sj) {
         for (gb_u32 m = 0U; m < n_mates_chk; ++m) {
             if (sj_cnt[m] == 2U) {
