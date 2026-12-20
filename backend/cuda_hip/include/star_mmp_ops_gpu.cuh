@@ -2830,6 +2830,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
         gb_u16 novel_flags = (is_novel[0] ? gb_u16(sj_mot[0] & 3U) : gb_u16(0U)) |
                              (is_novel[1] ? gb_u16((sj_mot[1] & 3U) << 2U) : gb_u16(0U));
         gb_u8  ok_code     = any_novel_sj ? 4U : 2U;
+        if (any_novel_sj && sum.n_a > 200ULL) { sum.fast_pad = 6U; return; }
         if (is_se) {
             {
                 gb_u64 ab = anchor_g >> 16U, gb0 = m_g0[0] >> 16U;
