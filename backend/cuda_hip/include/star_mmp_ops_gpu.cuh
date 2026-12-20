@@ -2342,19 +2342,19 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
         if (!found_pair) no_paired_outside = true;
     }
     bool need_out_dom_check = false;
-    if (no_paired_outside) {
-        // 100% safe even when out_max_plen >= 60 (unpaired outside hits cannot beat paired anchor)
-    } else {
-        bool over_lim = (out_uniq_bases > 0U);
-        if (over_lim) {
-            bool can_kadane = (!is_se && !out_win_ovf[0] && !out_win_ovf[1] && !had_high_nrep && !(rt_mm_range > 1 && any_crossing_sj));
-            bool can_pigeon = (meta.sa_sparse_d <= 1U && !is_se && !has_paired_multi_outside && n_disjoint_uniq >= 2U && out_sjdb_cnt == 0U && !(rt_mm_range > 1 && any_crossing_sj));
-            if (can_kadane || can_pigeon) {
-                need_out_dom_check = true;
-            } else {
-                sum.fast_pad = (out_max_plen >= 60U) ? 14U : 13U;
-                return;
-            }
+    // Mac f3b9e1e: NEVER skip the outside-anchor pigeonhole/dominance check
+    // merely because outside windows are not paired within 500kb.  Any
+    // outside-window anchor (out_uniq_bases > 0) may extend to tie/beat the
+    // main window; previously the no_paired_outside shortcut could certify
+    // PE (incl. peOverlap-merged) multi-locus reads as unique.
+    if (out_uniq_bases > 0U) {
+        bool can_kadane = (!is_se && !out_win_ovf[0] && !out_win_ovf[1] && !had_high_nrep && !(rt_mm_range > 1 && any_crossing_sj));
+        bool can_pigeon = (meta.sa_sparse_d <= 1U && !is_se && !has_paired_multi_outside && n_disjoint_uniq >= 2U && out_sjdb_cnt == 0U && !(rt_mm_range > 1 && any_crossing_sj));
+        if (can_kadane || can_pigeon) {
+            need_out_dom_check = true;
+        } else {
+            sum.fast_pad = (out_max_plen >= 60U) ? 14U : 13U;
+            return;
         }
     }
     const gb_u32 no_chim_flag = (out_uniq_bases == 0U && !had_high_nrep) ? 1U : 0U;
