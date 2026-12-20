@@ -2756,7 +2756,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
             if (span > 655360ULL || (gR_c > eL_c && (gR_c - eL_c) > rt_mgap_max)) { sum.fast_pad = 9U; return; }
             if (need_out_dom_check &&
                 !check_outside_paralog_dom(span, gb_u8(mm_l + mm_r), gb_u8(c_l0 | c_r0 | c_l1 | c_r1)) &&
-                !pigeon_ok(span <= 4096ULL, gb_u32(mm_l) + gb_u32(mm_r), gb_u32(c_l0) + gb_u32(c_r0) + gb_u32(c_l1) + gb_u32(c_r1), false)) {
+                !pigeon_ok(span <= 256ULL, gb_u32(mm_l) + gb_u32(mm_r), gb_u32(c_l0) + gb_u32(c_r0) + gb_u32(c_l1) + gb_u32(c_r1), false)) {
                 if (inv_flag == 0U && (c_l0 | c_r0 | c_l1 | c_r1) == 0U && span <= 655360ULL) {
                     gb_u32 il2 = 0U; for (gb_u64 v = (span > 1ULL ? span : 1ULL); v > 1ULL; v >>= 1ULL) ++il2;
                     int lb = int(len_L + len_R) - 2 * int(mm_l + mm_r) - int((il2 + 3U) >> 2U) - 2;
@@ -3148,7 +3148,7 @@ GPUBIO_HOST_DEVICE GPUBIO_FORCEINLINE void try_certify_fast_contig_t(
                 if (!same_in_1 || R_beg_c + 32ULL < L_beg_c || R_end_c + 32ULL < L_end_c) return;
                 inv_flag = 2U;
             }
-            bool pe_sj_low = !any_novel_sj && (R_end >= L_beg) && ((R_end - L_beg) <= 65536ULL);
+            bool pe_sj_low = !any_novel_sj && (R_end >= L_beg) && ((R_end - L_beg) <= 256ULL);
             if (need_out_dom_check &&
                 (any_novel_sj ||
                  !pigeon_ok(pe_sj_low, gb_u32(mm_l) + gb_u32(mm_r), gb_u32(c_l0) + gb_u32(c_r0) + gb_u32(c_l1) + gb_u32(c_r1), any_novel_sj))) {
