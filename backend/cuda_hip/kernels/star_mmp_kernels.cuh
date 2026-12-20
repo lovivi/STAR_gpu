@@ -1039,6 +1039,7 @@ void star_mmp_certify_multimap_warp_kernel(
         gb_u32 l_m0     = l_packed >> 16U;
         if (mm_loci == nullptr || mm_counter == nullptr || max_mm_loci < 20U ||
             sum.overflow != 0U || sum.n_p == 0U || sum.n_p > 64U || sum.fast_ok != 0U ||
+            sum.n_a > 200ULL ||
             l_m0 == 0U || l_m0 >= l_read || l_read <= l_m0 + 1U ||
             ((params.cert_flags & 32U) != 0U && l_read < 301U)) {
             s_bail = 1U;
