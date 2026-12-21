@@ -50,7 +50,95 @@ def main() -> int:
     if nh == 0 and help_desc not in text:
         print("useMetal help description anchor not found in parametersDefault", file=sys.stderr)
         return 1
+
+    gpu_help = (
+        "gpuDevice                      -1\n"
+        "    int: GPU device index to use (>=0 selects that GPU; -1 = auto, honor CUDA_VISIBLE_DEVICES/HIP_VISIBLE_DEVICES or use device 0).\n"
+    )
+    if "gpuDevice" not in text:
+        m = re.search(r"(?m)^useMetal\s+Yes\s*\n\s*string:[^\n]*\n", text)
+        if not m:
+            print("useMetal block not found for gpuDevice insertion", file=sys.stderr)
+            return 1
+        pos = m.end()
+        text = text[:pos] + "\n\n" + gpu_help + text[pos:]
     p.write_text(text)
+
+    # --- 1b. Register gpuDevice in Parameters.h / Parameters.cpp ----------
+    ph_p = src / "Parameters.h"
+    ph = ph_p.read_text()
+    if "gpuDevice" not in ph:
+        anchor = "        string useMetal; // Yes / No: Apple Silicon Metal GPU zero-copy acceleration\n"
+        if anchor not in ph:
+            print("Parameters.h useMetal anchor not found", file=sys.stderr)
+            return 1
+        ph = ph.replace(anchor, anchor + "        int gpuDevice = -1; // GPU index >=0, or -1 for auto (CUDA_VISIBLE_DEVICES/HIP_VISIBLE_DEVICES)\n", 1)
+        ph_p.write_text(ph)
+
+    pc_p = src / "Parameters.cpp"
+    pc = pc_p.read_text()
+    if '"gpuDevice"' not in pc:
+        anchor = '    parArray.push_back(new ParameterInfoScalar <string> (-1, -1, "useMetal", &useMetal));\n'
+        if anchor not in pc:
+            print("Parameters.cpp useMetal anchor not found", file=sys.stderr)
+            return 1
+        pc = pc.replace(anchor, anchor + '    parArray.push_back(new ParameterInfoScalar <int> (-1, -1, "gpuDevice", &gpuDevice));\n', 1)
+        pc_p.write_text(pc)
+
+    # --- 1c. Apply --gpuDevice before GPU warmupAsync()/backend init -------
+    st_p = src / "STAR.cpp"
+    st = st_p.read_text()
+    if "gb_parse_gpu_device" not in st:
+        anchor = "    auto pt_t0 = std::chrono::steady_clock::now();\n"
+        dev_code = r'''    // --gpuDevice=N / --gpuDevice N: pin visible GPU before any CUDA/HIP init (warmupAsync).
+    int gb_parse_gpu_device = -1;
+    bool gb_gpu_device_seen = false;
+    bool gb_cpu_forced = false;
+    for (int ia = 1; ia < argInN; ++ia) {
+        const char* val = nullptr;
+        if (strcmp(argIn[ia], "--useMetal") == 0 && ia + 1 < argInN) {
+            const char* mv = argIn[ia + 1];
+            gb_cpu_forced = !(strcmp(mv, "Yes") == 0 || strcmp(mv, "yes") == 0 || strcmp(mv, "1") == 0);
+        } else if (strncmp(argIn[ia], "--useMetal=", 11) == 0) {
+            const char* mv = argIn[ia] + 11;
+            gb_cpu_forced = !(strcmp(mv, "Yes") == 0 || strcmp(mv, "yes") == 0 || strcmp(mv, "1") == 0);
+        }
+        if (strcmp(argIn[ia], "--gpuDevice") == 0 && ia + 1 < argInN) {
+            val = argIn[ia + 1];
+        } else if (strncmp(argIn[ia], "--gpuDevice=", 12) == 0) {
+            val = argIn[ia] + 12;
+        }
+        if (val != nullptr) {
+            char* endp = nullptr;
+            long d = std::strtol(val, &endp, 10);
+            if (endp == val || *endp != '\0' || d < -1 || d > 1024) {
+                std::fprintf(stderr, "EXITING because of fatal ERROR: invalid --gpuDevice value '%s' (expected -1 or GPU index >= 0)\n", val);
+                std::exit(102);
+            }
+            gb_parse_gpu_device = static_cast<int>(d);
+            gb_gpu_device_seen = true;
+        }
+    }
+    if (!gb_cpu_forced && gb_gpu_device_seen && gb_parse_gpu_device >= 0) {
+        std::string dev_str = std::to_string(gb_parse_gpu_device);
+        setenv("CUDA_VISIBLE_DEVICES", dev_str.c_str(), 1);
+        setenv("HIP_VISIBLE_DEVICES", dev_str.c_str(), 1);
+        if (!StarMetalPipeline::isGpuAvailable()) {
+            std::fprintf(stderr, "EXITING because of fatal ERROR: --gpuDevice=%d requested, but no GPU is visible at that index\n",
+                         gb_parse_gpu_device);
+            std::exit(102);
+        }
+        std::fprintf(stderr, "[Metal] --gpuDevice=%d selected (CUDA_VISIBLE_DEVICES=%s, HIP_VISIBLE_DEVICES=%s)\n",
+                     gb_parse_gpu_device, dev_str.c_str(), dev_str.c_str());
+    }
+
+'''
+        if anchor not in st:
+            print("STAR.cpp pt_t0 anchor not found", file=sys.stderr)
+            return 1
+        st = st.replace(anchor, dev_code + anchor, 1)
+        st = st.replace("#include <thread>\n", "#include <thread>\n#include <string>\n", 1)
+        st_p.write_text(st)
 
     # --- 2. Restore upstream automatic BAM-sort parameter defaults ----------
     par = src / "Parameters.cpp"
