@@ -37,11 +37,19 @@ def main() -> int:
     if n == 0 and not re.search(r"(?m)^useMetal\s+Yes\s*$", text):
         print("useMetal default anchor not found in parametersDefault", file=sys.stderr)
         return 1
-    text = re.sub(
-        r"(?m)^(\s*string:\s*)Yes/No - enable Apple Silicon Metal zero-copy GPU seed search and async double-buffered pipeline\s*$",
-        r"\1Yes/No - enable GPU accelerated alignment (default Yes; No forces CPU path)",
+    help_desc = (
+        "Yes/No - enable GPU accelerated alignment (CUDA or AMD ROCm/HIP; default Yes; No forces CPU path). "
+        "Select a GPU with CUDA_VISIBLE_DEVICES (NVIDIA) or HIP_VISIBLE_DEVICES (AMD); "
+        "VRAM tier (full / hybrid / mapped) adapts automatically to free VRAM."
+    )
+    text, nh = re.subn(
+        r"(?m)^(\s*string:\s*)Yes/No - enable Apple Silicon Metal zero-copy GPU seed search and async double-buffered pipeline\.?\s*$",
+        lambda m: m.group(1) + help_desc,
         text,
     )
+    if nh == 0 and help_desc not in text:
+        print("useMetal help description anchor not found in parametersDefault", file=sys.stderr)
+        return 1
     p.write_text(text)
 
     # --- 2. Restore upstream automatic BAM-sort parameter defaults ----------
