@@ -88,14 +88,16 @@ fi
 
 echo "[3/4] Linking STAR (CXX + OpenMP + AVX2)"
 cd "$ROOT/star_gpu/source"
+sed -i 's/-march=native/-mavx2 -mfma -mtune=generic/g' htslib/Makefile
+rm -f ./*.o opal/*.o htslib/*.o STAR
 rm -f STAR StarMetalPipeline.o stitchWindowAligns.o ReadAlign_alignBAM.o htslib/bgzf.o extendAlign.o SequenceFuns.o STAR.o \
       ReadAlign_assignAlignToWindow.o stitchAlignToTranscript.o Parameters.o BAMoutput.o bamSortByCoordinate.o \
       ReadAlign_quantTranscriptome.o Transcriptome_quantAlign.o Parameters_openReadsFiles.o \
       SoloFeature_countCBgeneUMI.o SoloReadFeature_inputRecords.o SoloFeature_collapseUMIall.o
 if ! make -j16 \
   CXXFLAGS_SIMD="-mavx2 -mfma -fopenmp" \
-  CXXFLAGSextra="-O3 -march=native -fopenmp -I$ROOT/backend/cuda_hip/include -I$ROOT/backend/cuda_hip/star_bridge -std=c++17" \
-  LDFLAGSextra="$LIB $ZLIB_NG_LIB -L/usr/local/cuda-12.0/lib64 '-Wl,-rpath,\$\$ORIGIN/lib' -Wl,-rpath,/usr/local/cuda-12.0/lib64 -lcudart -ldl -fopenmp" \
+  CXXFLAGSextra="-O3 -mavx2 -mfma -mtune=generic -fopenmp -I$ROOT/backend/cuda_hip/include -I$ROOT/backend/cuda_hip/star_bridge -std=c++17" \
+  LDFLAGSextra="$LIB $ZLIB_NG_LIB -L/usr/local/cuda-12.0/lib64 '-Wl,-rpath,\$\$ORIGIN/../lib' '-Wl,-rpath,\$\$ORIGIN/lib' -Wl,-rpath,/usr/local/cuda-12.0/lib64 -lcudart -ldl -fopenmp" \
   BUILD_PLACE="${STAR_GPU_BUILD_PLACE:-STAR_gpu}" \
   GIT_BRANCH_COMMIT_DIFF="${STAR_GPU_GIT_INFO:--D'GIT_BRANCH_COMMIT_DIFF=\"STAR_gpu-$(git rev-parse --short HEAD 2>/dev/null || echo source)\"'}" \
   STAR > "$ROOT/build_cuda/make.log" 2>&1; then
