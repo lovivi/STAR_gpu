@@ -1,0 +1,87 @@
+# STAR_gpu
+
+GPU-accelerated **STAR 2.7.11b** for RNA-seq and STARsolo alignment, supporting **NVIDIA CUDA** and **AMD ROCm HIP** with **strict 0-DIFF** parity against upstream CPU STAR.
+
+`STAR_gpu` is a drop-in replacement for STAR: all **407 upstream STAR 2.7.11b parameters** keep their original names, defaults, and semantics, and GPU acceleration is enabled automatically without extra flags or environment variables. Whenever an input, option, or hardware limit cannot be proven bit-exact on GPU, STAR_gpu automatically falls back to the upstream CPU path.
+
+## Highlights
+
+- **Seamless migration**: use your existing STAR command line and genome indexes unchanged.
+- **Strict 0-DIFF**: verified with exact `SJ.out.tab`, `ReadsPerGene.out.tab`, `Chimeric.out.junction`, `Log.final.out`, `Solo.out`, and per-qname BAM record-set (L2) comparison.
+- **Cross-vendor**: single-source CUDA / HIP backend (`-DGPUBIO_USE_HIP=ON`).
+- **Adaptive VRAM**: automatically selects Full-Resident → Hybrid-Paged SA → Zero-Copy Mapped SA based on free GPU memory.
+- **Explicit diagnostics**: startup CPU feature check (AVX2/FMA), no-GPU fallback warning, and per-option CPU fallback reasons.
+
+## Prebuilt bundle (Linux x86-64, NVIDIA CUDA)
+
+Download `STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz` from the [Releases](../../releases) page:
+
+```bash
+tar -xzf STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz
+export PATH="$PWD/STAR_gpu-0.1.6-linux-x86_64-cuda/bin:$PATH"
+
+STAR --version        # 2.7.11b (STAR_gpu)
+STAR_gpu --help       # full parameter list (upstream + useMetal + gpuDevice)
+```
+
+The bundle contains `bin/STAR_gpu`, a `bin/STAR -> STAR_gpu` symlink, and `lib/libcudart.so.12`. No CUDA Toolkit, Python, htslib, or external `zcat` is required; only an NVIDIA driver supporting CUDA 12 and an x86-64 CPU with AVX2/FMA.
+
+## Quick usage
+
+```bash
+STAR --runThreadN 16 \
+  --genomeDir /path/to/grch38_idx \
+  --readFilesIn R1.fq.gz R2.fq.gz --readFilesCommand zcat \
+  --outSAMtype BAM SortedByCoordinate --quantMode GeneCounts \
+  --chimSegmentMin 15 --chimMultimapNmax 20 --chimOutType Junctions \
+  --peOverlapNbasesMin 12 --peOverlapMMp 0.1
+```
+
+### STAR_gpu-specific options
+
+| Option | Default | Description |
+| :--- | :--- | :--- |
+| `--useMetal Yes\|No` | `Yes` | `Yes` enables the GPU path; `No` forces the exact upstream CPU path. |
+| `--gpuDevice N` | `-1` | `-1` = auto (honors `CUDA_VISIBLE_DEVICES` / `HIP_VISIBLE_DEVICES`, else device 0). `N >= 0` selects GPU `N` before warmup/prebind. Invalid or unavailable indices exit cleanly with code 102. |
+
+## Automatic fallback & diagnostics
+
+| Condition | Behavior |
+| :--- | :--- |
+| CPU lacks AVX2/FMA | Clear fatal error (exit 102) instead of `SIGILL`. |
+| No usable GPU / driver not ready / invalid `*_VISIBLE_DEVICES` | Logs a warning and runs the pure upstream CPU path (never touches CUDA host allocators). |
+| Unsupported GPU options (`--var`, `--wasp`, 2-pass pass1, SuperTranscriptome, `--outFilterBySJout`, `--outSAMorder PairedKeepInputOrder`, CellRanger4, BAM input, non-10x STARsolo) | Logs `[STAR_gpu] GPU path not used: <reason>` and runs upstream CPU STAR. |
+| Insufficient VRAM | Steps down from Full-Resident to Hybrid-Paged SA (partial SA over PCIe) or Zero-Copy Mapped SA. |
+| Boundary / repetitive reads that cannot be certified exactly | Falls back per read to exact CPU stitching/multimap selection. |
+
+> **Performance note**: STARsolo (`CB_UMI_Simple`) and standard bulk RNA-seq mapping see the largest gains. Heavy chimeric-detection configurations (`--chimSegmentMin 15 --chimOutType Junctions` with short-read clinical/PE100 inputs) may intentionally route most reads to the exact CPU chimeric detector.
+
+## Build from source
+
+Requirements: Linux x86-64, `g++` with OpenMP, Python 3, `make`, `zlib`; NVIDIA CUDA 12 (`nvcc`) or AMD ROCm/HIP (`hipcc`).
+
+```bash
+# NVIDIA CUDA (produces ./STAR_gpu and STAR -> STAR_gpu)
+bash backend/cuda_hip/scripts/build_star_gpu.sh
+
+# Self-contained CUDA release tarball (stripped debug info + bundled libcudart)
+bash backend/cuda_hip/scripts/package_star_gpu.sh
+```
+
+See [`backend/cuda_hip/README.md`](backend/cuda_hip/README.md) for backend architecture and AMD HIP build notes.
+
+## Validation summary
+
+- **Upstream CLI compatibility**: all 407 upstream STAR 2.7.11b parameters preserved; only `useMetal` and `gpuDevice` added. 19-case parameter matrix passes 0-DIFF.
+- **Mac `mac_metal` port**: 8 public datasets across yeast, TAIR10, mouse, and human (HCC1395 391k / 2.17M, SRR628584 / SRR628582 / SRR628589) — 209,259,008 BAM records, 100% L1 + L2 0-DIFF.
+- **Large-scale regression**: full GEM-X (746,942,959 reads) and full STARsolo 3B (300,706,166 reads) match CPU STAR output; local 32MB / 2M / solo500k / PRJNA500k regressions pass L1 + BAM L2 0-DIFF.
+- **AMD HIP (RX 7900 XTX, gfx1100, ROCm 7.2)**: operator parity, 32MB 500K/2M, solo500k, PRJNA500k, GEM-X 20M, yeast full (including strict chimeric/peOverlap BAM-sorted mode), and TAIR10 full all pass 0-DIFF.
+
+Detailed reports: [`backend/cuda_hip/docs/MAC_PORT_20261221.md`](backend/cuda_hip/docs/MAC_PORT_20261221.md) and [`backend/cuda_hip/docs/AMD_HIP_V015_20261221.md`](backend/cuda_hip/docs/AMD_HIP_V015_20261221.md).
+
+## License
+
+GPL-3.0-or-later, consistent with upstream [STAR](https://github.com/alexdobin/STAR). See [`LICENSE`](LICENSE).
+
+- Upstream STAR: Alexander Dobin et al.
+- GPU backend & STAR_gpu modifications: gpubio / STAR_gpu contributors.
