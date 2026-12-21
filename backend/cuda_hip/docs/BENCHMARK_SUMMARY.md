@@ -81,6 +81,22 @@
 
 \* 本地测试期间有外部负载，Wall 仅供记录；计数与 fast-hit 为确定性不变量。
 
+
+### 4.1b Linux CPU 16T baseline fill (2026-12-22, same strict CLI)
+
+原版 `STAR_cpu` 2.7.11b 在 9950X 16T（WSL2，32 vCPU 配置下固定 `--runThreadN 16`）补跑的同口径基线（`--limitBAMsortRAM 4000000000` 与 Mac 基准一致）；HCC/PRJNA500k 为热缓存口径：
+
+| 数据集 | Wall (E2E map+sort) | Mapping speed | 日志目录 |
+| :--- | ---: | ---: | :--- |
+| Yeast `SRR30570751` (strict CLI) | 282.34 s | 157.42 M/hr | `/mnt/highspeeddata/linux_cpu_baseline_fill/yeast/` |
+| TAIR10 `SRR4420293` (strict CLI) | 673.00 s | 88.38 M/hr | `/mnt/highspeeddata/linux_cpu_baseline_fill/tair/` |
+| Mouse `DRR091092` (strict CLI) | 276.57 s | 410.24 M/hr | `/mnt/highspeeddata/linux_cpu_baseline_fill/mouse/` |
+| HCC1395 391k (strict CLI, warm) | 37.31 s | 66.96 M/hr | `/mnt/highspeeddata/linux_cpu_baseline_fill/hcc391k_warm/` |
+| HCC1395 2.17M (strict CLI, warm) | 71.01 s | 200.09 M/hr | `/mnt/highspeeddata/linux_cpu_baseline_fill/hcc217m_warm/` |
+| PRJNA500k (strict CLI, warm) | 30.34 s | 163.64 M/hr | `/mnt/highspeeddata/linux_cpu_baseline_fill/prjna500k_warm/` |
+
+冷索引首次加载额外耗时：HCC391k 冷 232.50 s vs 热 37.31 s；PRJNA500k 冷 33.29 s vs 热 30.34 s（28.6 GB 索引冷读约 143 MB/s）。
+
 ### 4.2 大规模 STARsolo 与本地回归（v0.1.6 最终门禁 vs v0.1.4 参考 / CPU）
 
 | 数据集 | 规模 | 一致性 | v0.1.4 fast-hit | v0.1.6 fast-hit | 变化 | 耗时参考 |

@@ -21,23 +21,24 @@ Each cell shows **end-to-end wall time (speedup vs same-platform CPU STAR 2.7.11
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | **Full GEM-X Melanoma** (top100k) | 746.9M (10x PE150) | 1976 s | — | 3967 s | — | **494.2 s (4.00×)** | — |
 | **Full 3B PBMC** `SRR31868843` (3M) | 300.7M (10x PE150) | 1337 s | — | 2460 s | — | **334.7 s (4.00×)** | — |
-| **Yeast** `SRR30570751` (strict CLI) | 12.29M pairs (PE150) | — | 661 s | — | **152 s (4.35×)** | — | **238 s (1.89×)** ᵃ |
-| **TAIR10** `SRR4420293` (strict CLI) | 16.47M pairs (PE100) | — | 1880 s | — | **199 s (9.45×)** | — | — |
-| **Mouse** `DRR091092` (strict CLI) | 11.62M pairs (PE100) | — | 218 s | — | **57 s (3.82×)** | — | — |
-| **Human** `HCC1395_391k` (strict CLI) | 390.6K pairs (PE150) | — | 11 s | — | **4 s (2.75×)** | — | — |
-| **Human** `HCC1395_2.17M` (strict CLI) | 2.17M pairs (PE150) | — | 57 s | — | **13 s (4.38×)** | — | — |
+| **Yeast** `SRR30570751` (strict CLI) | 12.29M pairs (PE150) | **282.3 s** | 661 s | — | **152 s (4.35×)** | — | **238 s (1.89×)** ᵃ |
+| **TAIR10** `SRR4420293` (strict CLI) | 16.47M pairs (PE100) | **673.0 s** | 1880 s | — | **199 s (9.45×)** | — | — |
+| **Mouse** `DRR091092` (strict CLI) | 11.62M pairs (PE100) | **276.6 s** | 218 s | — | **57 s (3.82×)** | — | — |
+| **Human** `HCC1395_391k` (strict CLI) | 390.6K pairs (PE150) | **37.3 s** ᵈ | 11 s | — | **4 s (2.75×)** | — | — |
+| **Human** `HCC1395_2.17M` (strict CLI) | 2.17M pairs (PE150) | **71.0 s** ᵈ | 57 s | — | **13 s (4.38×)** | — | — |
 | **Human** `SRR628584` (strict CLI) | 10.57M pairs (PE101) | 96.07 s | 217 s | 265.9 s | **29 s (7.48×)** | **23.10 s (4.16×)** ᵇ | **61.75 s (2.14×)** ᶜ |
 | **Human** `SRR628582` (strict CLI) | 14.32M pairs (PE101) | 126.19 s | 195 s | 292.4 s | **41 s (4.76×)** | **30.11 s (4.19×)** ᵇ | **100.25 s (1.89×)** ᶜ |
 | **Human** `SRR628589` (strict CLI) | 18.13M pairs (PE101) | 174.34 s | 296 s | 280.1 s | **82 s (3.61×)** | **45.68 s (3.82×)** ᵇ | **110.75 s (2.32×)** ᶜ |
 | **32M Tumor PE150** (clean BAMsort) | 64.0M reads (PE150) | 596–686 s | — | 569–895 s | — | **97–109 s (5.8–7.1×)** ᵇ | — |
 | **32MB Tumor 2M** (BAM Sorted) | 2.0M pairs (PE150) | 11.6 s | — | — | — | **3.2 s (3.63×)** | **2.46 s (5.32×)** ᵃ |
-| **32MB Tumor 500K** (`outSAMtype None`) | 500K pairs (PE150) | — | — | — | — | **2.1 s (1.81×)** ᵃ | **1.30 s (3.36×)** ᵃ |
+| **32MB Tumor 500K** (`outSAMtype None`) | 500K pairs (PE150) | 3.8 s | — | — | — | **2.1 s (1.81×)** ᵃ | **1.30 s (3.36×)** ᵃ |
 | **STARsolo 500K** (3M whitelist) | 500K pairs (PE150) | 53.7 s | — | — | — | **13.2 s (4.07×)** | **14.68 s (1.96×)** ᵃ |
-| **PRJNA182344 500K** (clinical flags) | 500K pairs (PE150) | — | — | — | — | — | **10.45 s (3.26×)** ᵃ |
-| **GEM-X 20M subset** (top100k) | 20.0M (10x PE150) | 95.53 s ᵃ | — | — | — | — | **32.15 s (2.97×)** ᵃ |
+| **PRJNA182344 500K** (clinical flags) | 500K pairs (PE150) | **30.3 s** ᵈ | — | — | — | **7.8 s (3.9×)** | **10.45 s (3.26×)** ᵃ |
+| **GEM-X 20M subset** (top100k) | 20.0M (10x PE150) | 154 s ᵃ | — | — | — | — | **32.15 s (2.97×)** ᵃ |
 
 **Notes**:
 - **Strict CLI** = `--outSAMtype BAM SortedByCoordinate --quantMode GeneCounts --chimSegmentMin 15 --chimMultimapNmax 20 --chimOutType Junctions --peOverlapNbasesMin 12 --peOverlapMMp 0.1`. `ᵃ` = measured on AMD Ryzen 7 9800X3D 8T host (CPU & HIP on same host). `ᵇ` = NVIDIA CUDA from the same-host three-way benchmark run (`c628dd2`); full GEM-X / 3B use clean 16T gate2 timings (v0.1.6 re-verified 0-DIFF). `ᶜ` = AMD HIP on i5-14600K 16T host vs same-host CPU STAR 16T.
+- `ᵈ` = Linux CPU baseline re-measured on 2026-12-22 in warm-cache mode (second run, 28.6 GB index already in page cache); first cold-load runs take an extra ~195 s / ~230 s for index loading (logs: `/mnt/highspeeddata/linux_cpu_baseline_fill/`). Speedup ratios in each column remain relative to the same-platform CPU.
 - **NVIDIA ref GPU** = NVIDIA Parabricks 4.7.1 (`rna_fq2bam` / STARsolo Droplet, 1× RTX 4090 D); its BAM/BQSR/STARsolo parameterization differs slightly from upstream STAR, so it is shown as a vendor reference rather than a 0-DIFF baseline.
 - Under heavy short-read chimeric `strict CLI` workloads, current CUDA/HIP conservatively routes chimeric/ambiguous reads to exact CPU stitching to preserve 0-DIFF; non-chimeric STARsolo and clean PE150 workloads see the largest GPU gains.
 
