@@ -34,9 +34,10 @@ CPU baseline: AMD Ryzen 9 9950X 16T (Linux); GPU: NVIDIA RTX 4090 D (CUDA 12.0) 
 | **32MB Tumor 500K** | 500K pairs (PE150) | 3.8 s | — | — | — | **2.1 s (1.81×)** | **1.30 s (3.36×)** |
 | **STARsolo 500K** (3M whitelist) | 500K pairs (PE150) | 53.7 s | — | — | — | **13.2 s (4.07×)** | **14.68 s (1.96×)** |
 | **PRJNA182344 500K** | 500K pairs (PE150) | 30.3 s ᵈ | — | — | — | **7.8 s (3.9×)** | **10.45 s (2.90×)** |
-| **GEM-X 20M subset** (top100k) | 20.0M (10x PE150) | 154 s | - | - | - | - | **32.15 s (4.79×)** |
+| **GEM-X 20M subset** (top100k) | 20.0M (10x PE150) | **287.1 s** | - | - | - | **21.1 s (13.6×)** ᶠ | **32.15 s ᵃ** |
 
-All datasets use the full heavy CLI (`--outSAMtype BAM SortedByCoordinate --quantMode GeneCounts --chimSegmentMin 15 --chimMultimapNmax 20 --chimOutType Junctions --peOverlapNbasesMin 12 --peOverlapMMp 0.1`) except where the layout column says otherwise; `—` = not benchmarked. `ᵃ` = measured on AMD Ryzen 7 9800X3D 8T host (no same-host CPU ratio shown where the CPU cell is from a different machine). `ᶜ` = AMD HIP vs same-host i5-14600K 16T CPU. `ᵈ` = warm-cache run (28.6 GB index pre-loaded). Parabricks 4.7.1 (`rna_fq2bam` / Droplet) is a vendor reference with different BAM/BQSR output settings, not a 0-DIFF baseline.
+All datasets use the full heavy CLI (`--outSAMtype BAM SortedByCoordinate --quantMode GeneCounts --chimSegmentMin 15 --chimMultimapNmax 20 --chimOutType Junctions --peOverlapNbasesMin 12 --peOverlapMMp 0.1`) except where the layout column says otherwise; `—` = not benchmarked. `ᵃ` = measured on AMD Ryzen 7 9800X3D 8T host (no same-host CPU ratio shown where the CPU cell is from a different machine). `ᶜ` = AMD HIP vs same-host i5-14600K 16T CPU. `ᶠ` = GEM-X 20M CUDA/CPU pair measured on 2026-12-22 with the GRCh38 v47 (SAsparseD=1) index; the AMD HIP cell uses the GRCh38 v50 SAsparseD=2 index on the 9800X3D host.
+`ᵈ` = warm-cache run (28.6 GB index pre-loaded). Parabricks 4.7.1 (`rna_fq2bam` / Droplet) is a vendor reference with different BAM/BQSR output settings, not a 0-DIFF baseline.
 
 ## Prebuilt bundles
 
