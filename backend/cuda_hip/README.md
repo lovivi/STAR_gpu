@@ -58,3 +58,7 @@ cp STAR ../../STAR_gpu
 - [AMD HIP RX 7900 XTX verification](docs/AMD_HIP_V015_20261221.md)
 - [v0.1.4 CLI compatibility audit](docs/V014_STAR_COMPAT.md)
 - [Backend verification report](VERIFICATION_REPORT_CUDA_HIP.md)
+
+## License
+
+`MITNC-1.0` (`LicenseRef-MITNC-1.0`) — see [../LICENSE](../LICENSE) and [../LICENSES/](../LICENSES/) for upstream STAR and htslib MIT notices.
