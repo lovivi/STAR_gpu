@@ -12,19 +12,26 @@ GPU-accelerated **STAR 2.7.11b** for RNA-seq and STARsolo alignment, supporting 
 - **Adaptive VRAM**: automatically selects Full-Resident → Hybrid-Paged SA → Zero-Copy Mapped SA based on free GPU memory.
 - **Explicit diagnostics**: startup CPU feature check (AVX2/FMA), no-GPU fallback warning, and per-option CPU fallback reasons.
 
-## Prebuilt bundle (Linux x86-64, NVIDIA CUDA)
+## Prebuilt bundles
 
-Download `STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz` from the [Releases](../../releases) page:
+Download the bundle for your platform from the [Releases](../../releases) page:
+
+| Bundle | Platform | Notes |
+| :--- | :--- | :--- |
+| `STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz` | Linux x86-64, NVIDIA CUDA 12 | Bundles `libcudart.so.12`; needs NVIDIA driver + AVX2/FMA CPU |
+| `STAR_gpu-0.1.6-linux-x86_64-hip-gfx1100.tar.gz` | Linux x86-64, AMD ROCm HIP (gfx1100) | Bundles ROCm 7.2 userspace libs; tested on RX 7900 XTX |
+| `STAR_gpu-0.1.6-macos-arm64-metal.tar.gz` | macOS Apple Silicon (arm64) Metal | Bundles `libomp.dylib`; built & verified on M1 Max |
+| `STAR_gpu-0.1.4-linux-x86_64-cuda.tar.gz` | Legacy v0.1.4 Linux x86-64, NVIDIA CUDA | Previous stable CLI-compatibility baseline |
 
 ```bash
-tar -xzf STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz
+tar -xzf STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz   # or the macos / hip bundle
 export PATH="$PWD/STAR_gpu-0.1.6-linux-x86_64-cuda/bin:$PATH"
 
 STAR --version        # 2.7.11b (STAR_gpu)
 STAR_gpu --help       # full parameter list (upstream + useMetal + gpuDevice)
 ```
 
-The bundle contains `bin/STAR_gpu`, a `bin/STAR -> STAR_gpu` symlink, and `lib/libcudart.so.12`. No CUDA Toolkit, Python, htslib, or external `zcat` is required; only an NVIDIA driver supporting CUDA 12 and an x86-64 CPU with AVX2/FMA.
+Every bundle contains `bin/STAR_gpu`, a `bin/STAR -> STAR_gpu` symlink, runtime libraries under `lib/`, and `SHA256SUMS`. No CUDA Toolkit, ROCm userspace install, Homebrew libomp, Python, htslib, or external `zcat` is required.
 
 ## Quick usage
 
