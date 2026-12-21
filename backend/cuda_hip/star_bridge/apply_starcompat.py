@@ -132,6 +132,15 @@ def main() -> int:
                      gb_parse_gpu_device, dev_str.c_str(), dev_str.c_str());
     }
 
+    // CPU feature preflight: this build uses AVX2/FMA kernels; fail loudly instead of SIGILL.
+#if defined(__x86_64__) && defined(__GNUC__)
+    __builtin_cpu_init();
+    if (!__builtin_cpu_supports("avx2") || !__builtin_cpu_supports("fma")) {
+        std::fprintf(stderr, "EXITING because of fatal ERROR: STAR_gpu requires x86-64 CPU with AVX2 and FMA support (this CPU does not advertise them).\\n");
+        std::exit(102);
+    }
+#endif
+
 '''
         if anchor not in st:
             print("STAR.cpp pt_t0 anchor not found", file=sys.stderr)
@@ -172,6 +181,30 @@ def main() -> int:
         )
         pc_p.write_text(pc)
 
+
+    # --- 1f. Early no-GPU preflight: force P.useMetal=No before any GPU thread/spawn ---
+    st = st_p.read_text()
+    st = st.replace(
+        "        if (wantMetal && !nonAlign) {\n            StarMetalPipeline::warmupAsync();\n        }",
+        "        if (wantMetal && !nonAlign && StarMetalPipeline::isGpuAvailable()) {\n            StarMetalPipeline::warmupAsync();\n        }",
+        1,
+    )
+    preflight_anchor = "    P.inputParameters(argInN, argIn);\n"
+    preflight_code = (
+        "    if ((P.runMode == \"alignReads\" || P.runMode == \"soloCellFiltering\") &&\n"
+        "        (P.useMetal == \"Yes\" || P.useMetal == \"yes\" || P.useMetal == \"1\") &&\n"
+        "        !StarMetalPipeline::isGpuAvailable()) {\n"
+        "        std::fprintf(stderr, \"[STAR_gpu] Warning: no usable GPU detected (check NVIDIA/AMD driver and visible devices); automatically falling back to CPU path (--useMetal No).\\n\");\n"
+        "        P.useMetal = \"No\";\n"
+        "    }\n"
+    )
+    if preflight_code not in st:
+        if preflight_anchor not in st:
+            print("STAR.cpp inputParameters anchor not found", file=sys.stderr)
+            return 1
+        st = st.replace(preflight_anchor, preflight_anchor + preflight_code, 1)
+        st_p.write_text(st)
+
     # --- 2. Restore upstream automatic BAM-sort parameter defaults ----------
     par = src / "Parameters.cpp"
     if not par.is_file():
@@ -197,6 +230,50 @@ def main() -> int:
     if pt2 != pt:
         par.write_text(pt2)
         print("starcompat: restored upstream BAM auto defaults (min(6,threads); bins=threads*3 override outBAMsortingBinsN)")
+
+    # --- 1e. Explicit CPU-fallback diagnostics in STAR.cpp ----------------
+    st = st_p.read_text()
+    if "gb_gpu_fallback_reason" not in st:
+        helper_fn = r"""
+static std::string gb_gpu_fallback_reason(Parameters& P) {
+    if (P.useMetal != "Yes" && P.useMetal != "yes" && P.useMetal != "1") return "";
+    if (P.runMode != "alignReads" && P.runMode != "soloCellFiltering") return "";
+    if (!StarMetalPipeline::isGpuAvailable())
+        return "no usable GPU detected (check NVIDIA/AMD driver, visible devices, or --gpuDevice index; pass --useMetal No to force CPU)";
+    if (P.var.yes) return "--var (variation/WASP-aware alignment) is not supported on the GPU path";
+    if (P.wasp.yes) return "--wasp is not supported on the GPU path";
+    if (P.twoPass.yes || P.sjdbInsert.pass1) return "2-pass / sjdbInsert pass1 runs on the upstream CPU path";
+    if (P.pGe.gType == 101) return "SuperTranscriptome (genomeType 101) uses SpliceGraph on the CPU path";
+    if (P.pSolo.type != 0 && !(P.pSolo.type == P.pSolo.SoloTypes::CB_UMI_Simple && P.readNmates == 1 && P.readNends == 2))
+        return "this STARsolo configuration (only 10x CB_UMI_Simple with separate barcode read is GPU-accelerated) uses the CPU path";
+    if (P.readFilesTypeN != 1) return "inputAlignmentsFromBAM uses the CPU path";
+    if (P.outFilterBySJoutStage != 0) return "--outFilterBySJout uses the CPU path";
+    if (P.outSAMbool && P.outSAMorder == "PairedKeepInputOrder" && P.runThreadN > 1)
+        return "--outSAMorder PairedKeepInputOrder uses the CPU path";
+    if (P.pClip.adapterType[0] == "CellRanger4") return "--clipAdapterType CellRanger4 uses the CPU path";
+    return "";
+}
+"""
+        anchor_ns = "void usage(int usageType)\n"
+        if anchor_ns not in st:
+            print("STAR.cpp usage anchor not found", file=sys.stderr)
+            return 1
+        st = st.replace(anchor_ns, helper_fn + "\n" + anchor_ns, 1)
+        run_anchor = "        if (!ranMetal) {\n"
+        if run_anchor not in st:
+            print("STAR.cpp !ranMetal anchor not found", file=sys.stderr)
+            return 1
+        st = st.replace(
+            run_anchor,
+            "        if (!ranMetal) {\n"
+            "            const std::string gb_fb_why = gb_gpu_fallback_reason(P);\n"
+            "            if (!gb_fb_why.empty()) {\n"
+            "                P.inOut->logMain << \"[STAR_gpu] GPU path not used: \" << gb_fb_why << \". Running upstream CPU STAR path (0-DIFF).\\n\" << flush;\n"
+            "            }\n",
+            1,
+        )
+        st_p.write_text(st)
+
     print("starcompat: useMetal default=Yes (optional --useMetal No forces CPU)")
     return 0
 

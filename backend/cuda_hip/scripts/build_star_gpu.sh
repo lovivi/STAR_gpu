@@ -95,7 +95,7 @@ rm -f STAR StarMetalPipeline.o stitchWindowAligns.o ReadAlign_alignBAM.o htslib/
 if ! make -j16 \
   CXXFLAGS_SIMD="-mavx2 -mfma -fopenmp" \
   CXXFLAGSextra="-O3 -march=native -fopenmp -I$ROOT/backend/cuda_hip/include -I$ROOT/backend/cuda_hip/star_bridge -std=c++17" \
-  LDFLAGSextra="$LIB $ZLIB_NG_LIB -L/usr/local/cuda-12.0/lib64 -Wl,-rpath,/usr/local/cuda-12.0/lib64 -lcudart -ldl -fopenmp" \
+  LDFLAGSextra="$LIB $ZLIB_NG_LIB -L/usr/local/cuda-12.0/lib64 '-Wl,-rpath,\$\$ORIGIN/lib' -Wl,-rpath,/usr/local/cuda-12.0/lib64 -lcudart -ldl -fopenmp" \
   STAR > "$ROOT/build_cuda/make.log" 2>&1; then
   tail -60 "$ROOT/build_cuda/make.log"
   exit 1
