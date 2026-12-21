@@ -13,35 +13,33 @@ GPU-accelerated **STAR 2.7.11b** for RNA-seq and STARsolo alignment, supporting 
 - **Explicit diagnostics**: startup CPU feature check (AVX2/FMA), no-GPU fallback warning, and per-option CPU fallback reasons.
 
 
-## Benchmark summary (CPU STAR 2.7.11b vs STAR_gpu)
+## Benchmark summary (cross-platform comparison)
 
-All rows are strict **L1 + L2 0-DIFF** against upstream CPU STAR with the same index, parameters, and thread count. Times are end-to-end wall time (mapping + sorting where applicable); `†` marks mapping-only time (excluding BAM coordinate sort), and `‡` marks STARsolo mapping+post-processing wall time. Full methodology and per-dataset L1/L2 audit tables: [`backend/cuda_hip/docs/BENCHMARK_SUMMARY.md`](backend/cuda_hip/docs/BENCHMARK_SUMMARY.md).
+Each cell shows **end-to-end wall time (speedup vs same-platform CPU STAR 2.7.11b)**; `—` = not benchmarked under comparable settings. All `STAR_gpu` cells are verified **strict 0-DIFF** against upstream CPU STAR on the same index and flags. Full audit tables: [`backend/cuda_hip/docs/BENCHMARK_SUMMARY.md`](backend/cuda_hip/docs/BENCHMARK_SUMMARY.md).
 
-| Dataset | Reads / Layout | Backend (Host, Threads) | CPU Time | STAR_gpu Time | Speedup | 0-DIFF |
-| :--- | :--- | :--- | ---: | ---: | ---: | :---: |
-| **Full GEM-X Melanoma** (top100k whitelist) | 746,942,959 (10x PE150) | NVIDIA CUDA (RTX 4090 D, 16T) | 1976 s (32m56s) | 494.2 s (8m14s) | **4.00×** | ✅ L1 / Solo |
-| **Full 3B PBMC** `SRR31868843` (3M whitelist) | 300,706,166 (10x PE150) | NVIDIA CUDA (RTX 4090 D, 16T) | 1337 s (22m17s) | 334.65 s (5m35s) | **4.00×** | ✅ L1 / Solo |
-| **Yeast** `SRR30570751` (strict CLI: BAMsort+Chim+peOv) | 12,287,260 pairs (PE150) | Apple Metal (M1 Max, 10T) | 661 s | 152 s | **4.35×** | ✅ L1 + L2 |
-| **Yeast** `SRR30570751` (strict CLI) | 12,287,260 pairs (PE150) | AMD HIP (RX 7900 XTX, 8T) | 449 s | 238 s | **1.89×** | ✅ L1 + L2 |
-| **Yeast** `SRR30570751` (`outSAMtype None`) | 12,287,260 pairs (PE150) | AMD HIP (RX 7900 XTX, 8T) | 212.7 s | 60.6 s | **3.51×** | ✅ L1 |
-| **TAIR10** `SRR4420293` (strict CLI) | 16,473,386 pairs (PE100) | Apple Metal (M1 Max, 10T) | 1880 s | 199 s | **9.45×** | ✅ L1 + L2 |
-| **TAIR10** `SRR4420293` (`outSAMtype None`) | 16,473,386 pairs (PE100) | AMD HIP (RX 7900 XTX, 8T) | 260 s | 74 s | **3.51×** | ✅ L1 |
-| **Mouse** `DRR091092` (strict CLI) | 11,623,542 pairs (PE100) | Apple Metal (M1 Max, 10T) | 218 s | 57 s | **3.82×** | ✅ L1 + L2 |
-| **Human** `HCC1395_391k` (strict CLI) | 390,607 pairs (PE150) | Apple Metal (M1 Max, 10T) | 11 s | 4 s | **2.75×** | ✅ L1 + L2 |
-| **Human** `HCC1395_2.17M` (strict CLI) | 2,167,693 pairs (PE150) | Apple Metal (M1 Max, 10T) | 57 s | 13 s | **4.38×** | ✅ L1 + L2 |
-| **Human** `SRR628584` (strict CLI, warm cache) | 10,574,840 pairs (PE101) | Apple Metal (M1 Max, 10T) | 217 s | 29 s | **7.48×** | ✅ L1 + L2 |
-| **Human** `SRR628582` (strict CLI) | 14,318,478 pairs (PE101) | Apple Metal (M1 Max, 10T) | 195 s | 41 s | **4.76×** | ✅ L1 + L2 |
-| **Human** `SRR628589` (strict CLI) | 18,125,870 pairs (PE101) | Apple Metal (M1 Max, 10T) | 296 s | 82 s | **3.61×** | ✅ L1 + L2 |
-| **32MB Tumor 500K** (`outSAMtype None`) | 500,000 pairs (PE150) | NVIDIA CUDA (RTX 4090 D, 16T) | 3.8 s | 2.1 s | **1.81×** | ✅ L1 |
-| **32MB Tumor 500K** (`outSAMtype None`) | 500,000 pairs (PE150) | AMD HIP (RX 7900 XTX, 8T) | 4.38 s | 1.30 s | **3.36×** | ✅ L1 |
-| **32MB Tumor 2M** (BAM Sorted) | 2,000,000 pairs (PE150) | NVIDIA CUDA (RTX 4090 D, 16T) | 11.6 s | 3.2 s | **3.63×** | ✅ L1 + L2 |
-| **32MB Tumor 2M** (BAM Sorted) | 2,000,000 pairs (PE150) | AMD HIP (RX 7900 XTX, 8T) | 13.06 s | 2.46 s | **5.32×** | ✅ L1 + L2 |
-| **STARsolo 500K** (3M whitelist) | 500,000 pairs (PE150) | NVIDIA CUDA (RTX 4090 D, 16T) | 53.7 s | 13.2 s | **4.07×** | ✅ Solo / L1 |
-| **STARsolo 500K** (3M whitelist) | 500,000 pairs (PE150) | AMD HIP (RX 7900 XTX, 8T) | 28.74 s | 14.68 s | **1.96×** | ✅ Solo / L1 |
-| **PRJNA182344 500K** (clinical flags) | 500,000 pairs (PE150) | AMD HIP (RX 7900 XTX, 8T) | 34.08 s | 10.45 s | **3.26×** | ✅ L1 + L2 |
-| **GEM-X 20M subset** (top100k whitelist) | 20,000,000 (10x PE150) | AMD HIP (RX 7900 XTX, 8T) | 95.53 s | 32.15 s | **2.97×** | ✅ Solo / L1 |
+| Dataset | Reads / Layout | Linux CPU STAR (9950X, 16T) | Mac CPU STAR (M1 Max, 10T) | NVIDIA ref GPU (Parabricks 4.7.1, 1× 4090 D) | **Our Mac (Metal, 10T)** | **Our NVIDIA (CUDA, 16T)** | **Our AMD (HIP)** |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Full GEM-X Melanoma** (top100k) | 746.9M (10x PE150) | 1976 s | — | 3967 s | — | **494.2 s (4.00×)** | — |
+| **Full 3B PBMC** `SRR31868843` (3M) | 300.7M (10x PE150) | 1337 s | — | 2460 s | — | **334.7 s (4.00×)** | — |
+| **Yeast** `SRR30570751` (strict CLI) | 12.29M pairs (PE150) | — | 661 s | — | **152 s (4.35×)** | — | **238 s (1.89×)** ᵃ |
+| **TAIR10** `SRR4420293` (strict CLI) | 16.47M pairs (PE100) | — | 1880 s | — | **199 s (9.45×)** | — | — |
+| **Mouse** `DRR091092` (strict CLI) | 11.62M pairs (PE100) | — | 218 s | — | **57 s (3.82×)** | — | — |
+| **Human** `HCC1395_391k` (strict CLI) | 390.6K pairs (PE150) | — | 11 s | — | **4 s (2.75×)** | — | — |
+| **Human** `HCC1395_2.17M` (strict CLI) | 2.17M pairs (PE150) | — | 57 s | — | **13 s (4.38×)** | — | — |
+| **Human** `SRR628584` (strict CLI) | 10.57M pairs (PE101) | 96.07 s | 217 s | 265.9 s | **29 s (7.48×)** | **23.10 s (4.16×)** ᵇ | **61.75 s (2.14×)** ᶜ |
+| **Human** `SRR628582` (strict CLI) | 14.32M pairs (PE101) | 126.19 s | 195 s | 292.4 s | **41 s (4.76×)** | **30.11 s (4.19×)** ᵇ | **100.25 s (1.89×)** ᶜ |
+| **Human** `SRR628589` (strict CLI) | 18.13M pairs (PE101) | 174.34 s | 296 s | 280.1 s | **82 s (3.61×)** | **45.68 s (3.82×)** ᵇ | **110.75 s (2.32×)** ᶜ |
+| **32M Tumor PE150** (clean BAMsort) | 64.0M reads (PE150) | 596–686 s | — | 569–895 s | — | **97–109 s (5.8–7.1×)** ᵇ | — |
+| **32MB Tumor 2M** (BAM Sorted) | 2.0M pairs (PE150) | 11.6 s | — | — | — | **3.2 s (3.63×)** | **2.46 s (5.32×)** ᵃ |
+| **32MB Tumor 500K** (`outSAMtype None`) | 500K pairs (PE150) | — | — | — | — | **2.1 s (1.81×)** ᵃ | **1.30 s (3.36×)** ᵃ |
+| **STARsolo 500K** (3M whitelist) | 500K pairs (PE150) | 53.7 s | — | — | — | **13.2 s (4.07×)** | **14.68 s (1.96×)** ᵃ |
+| **PRJNA182344 500K** (clinical flags) | 500K pairs (PE150) | — | — | — | — | — | **10.45 s (3.26×)** ᵃ |
+| **GEM-X 20M subset** (top100k) | 20.0M (10x PE150) | 95.53 s ᵃ | — | — | — | — | **32.15 s (2.97×)** ᵃ |
 
-> **Notes**: (1) `strict CLI` = `--outSAMtype BAM SortedByCoordinate --quantMode GeneCounts --chimSegmentMin 15 --chimMultimapNmax 20 --chimOutType Junctions --peOverlapNbasesMin 12 --peOverlapMMp 0.1`. (2) Under heavy short-read chimeric settings (`strict CLI`), CUDA/HIP conservatively routes chimeric/ambiguous reads to the exact upstream CPU path to guarantee 0-DIFF, so end-to-end speedup there mainly reflects host-side optimizations; non-chimeric STARsolo and clean PE workloads see the largest gains. (3) CUDA full GEM-X / 3B timings are clean 16T references; v0.1.6 was re-verified 0-DIFF with identical mapping stats.
+**Notes**:
+- **Strict CLI** = `--outSAMtype BAM SortedByCoordinate --quantMode GeneCounts --chimSegmentMin 15 --chimMultimapNmax 20 --chimOutType Junctions --peOverlapNbasesMin 12 --peOverlapMMp 0.1`. `ᵃ` = measured on AMD Ryzen 7 9800X3D 8T host (CPU & HIP on same host). `ᵇ` = NVIDIA CUDA from the same-host three-way benchmark run (`c628dd2`); full GEM-X / 3B use clean 16T gate2 timings (v0.1.6 re-verified 0-DIFF). `ᶜ` = AMD HIP on i5-14600K 16T host vs same-host CPU STAR 16T.
+- **NVIDIA ref GPU** = NVIDIA Parabricks 4.7.1 (`rna_fq2bam` / STARsolo Droplet, 1× RTX 4090 D); its BAM/BQSR/STARsolo parameterization differs slightly from upstream STAR, so it is shown as a vendor reference rather than a 0-DIFF baseline.
+- Under heavy short-read chimeric `strict CLI` workloads, current CUDA/HIP conservatively routes chimeric/ambiguous reads to exact CPU stitching to preserve 0-DIFF; non-chimeric STARsolo and clean PE150 workloads see the largest GPU gains.
 
 ## Prebuilt bundles
 
