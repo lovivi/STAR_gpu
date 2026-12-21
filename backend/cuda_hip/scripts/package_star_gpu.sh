@@ -12,7 +12,12 @@ PKG="$ROOT/dist/STAR_gpu-${VER}-linux-x86_64-cuda"
 rm -rf "$PKG"
 mkdir -p "$PKG/bin" "$PKG/lib"
 cp "$ROOT/STAR_gpu" "$PKG/bin/STAR_gpu"
+strip --strip-debug "$PKG/bin/STAR_gpu"
 chmod +x "$PKG/bin/STAR_gpu"
+if strings -a "$PKG/bin/STAR_gpu" | grep -E '/home/|/Users/' >/dev/null; then
+  echo "ERROR: bundled binary still embeds local home paths" >&2
+  exit 1
+fi
 ln -sfn STAR_gpu "$PKG/bin/STAR"
 cp -L /usr/local/cuda-12.0/lib64/libcudart.so.12 "$PKG/lib/libcudart.so.12"
 
@@ -44,5 +49,6 @@ Diagnostics:
   STAR --help | grep -A2 -E 'useMetal|gpuDevice'
 TXT
 
+(cd "$PKG" && sha256sum bin/STAR_gpu lib/libcudart.so.12 > SHA256SUMS)
 tar -czf "$PKG.tar.gz" -C "$ROOT/dist" "$(basename "$PKG")"
 echo "[OK] Bundle: $PKG.tar.gz ($(du -sh "$PKG.tar.gz" | cut -f1))"
