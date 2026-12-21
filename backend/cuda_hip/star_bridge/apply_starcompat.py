@@ -140,6 +140,38 @@ def main() -> int:
         st = st.replace("#include <thread>\n", "#include <thread>\n#include <string>\n", 1)
         st_p.write_text(st)
 
+    # --- 1d. STAR_gpu product identity (keep upstream STAR version line for parsers) ---
+    if "STAR_gpu version=" not in st:
+        st = st.replace(
+            'cout << "Usage: STAR  [options]... --genomeDir /path/to/genome/index/   --readFilesIn R1.fq R2.fq\\n";',
+            'cout << "Usage: STAR_gpu  [options]... --genomeDir /path/to/genome/index/   --readFilesIn R1.fq R2.fq\\n";',
+            1,
+        )
+        st = st.replace(
+            'cout << "Spliced Transcripts Alignment to a Reference (c) Alexander Dobin, 2009-2022\\n\\n";',
+            'cout << "STAR_gpu: GPU-accelerated Spliced Transcripts Alignment to a Reference (gpubio CUDA/HIP backend; based on STAR (c) Alexander Dobin, 2009-2022)\\n\\n";',
+            1,
+        )
+        st = st.replace(
+            '    cout << "STAR version=" << STAR_VERSION << "\\n";',
+            '    cout << "STAR_gpu version=" << STAR_VERSION << "\\n";\n    cout << "STAR version=" << STAR_VERSION << "\\n";',
+            1,
+        )
+        st_p.write_text(st)
+
+    pc = pc_p.read_text()
+    if '"STAR_gpu "' not in pc:
+        old_v = 'if (oneArg=="--version") {//print version and exit\n                std::cout << STAR_VERSION <<std::endl;'
+        new_v = 'if (oneArg=="--version") {//print version and exit\n                std::cout << STAR_VERSION << " (STAR_gpu)" <<std::endl;'
+        if old_v in pc:
+            pc = pc.replace(old_v, new_v, 1)
+        pc = pc.replace(
+            'inOut->logMain << "STAR version=" << STAR_VERSION << "\\n";',
+            'inOut->logMain << "STAR_gpu version=" << STAR_VERSION << " (gpubio CUDA/HIP GPU backend)\\n";\n    inOut->logMain << "STAR version=" << STAR_VERSION << "\\n";',
+            1,
+        )
+        pc_p.write_text(pc)
+
     # --- 2. Restore upstream automatic BAM-sort parameter defaults ----------
     par = src / "Parameters.cpp"
     if not par.is_file():

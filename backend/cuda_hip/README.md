@@ -1,4 +1,4 @@
-# GPU-Accelerated STAR 2.7.11b Backend (CUDA / AMD ROCm HIP)
+# STAR_gpu — GPU-Accelerated STAR 2.7.11b Backend (CUDA / AMD ROCm HIP)
 
 Cross-platform **NVIDIA CUDA** & **AMD ROCm HIP** acceleration backend for **STAR 2.7.11b** RNA-seq alignment (`BAM SortedByCoordinate + GeneCounts + Chimeric + peOverlap`), verified at **100.000% `0 DIFF`** and **`BAM_BODY DELTA = 0`** against upstream CPU STAR 2.7.11b on the full human **28.6 GB GRCh38.p14 + GENCODE v47** reference.
 
@@ -26,7 +26,7 @@ Hardware: **NVIDIA RTX 4090 D 48 GB (`sm_89`) + AMD Ryzen 9 9950X (16T)**, canon
 ```bash
 # Same STAR 2.7.11b command line as upstream; GPU is enabled by default and
 # no GPUBIO_* environment variable is required for normal runs.
-./STAR_cuda_v014 --runThreadN 16 --genomeDir /path/to/grch38_idx \
+./STAR_gpu --runThreadN 16 --genomeDir /path/to/grch38_idx \
   --readFilesIn R1.fq R2.fq --outFileNamePrefix out/ \
   --outSAMtype BAM SortedByCoordinate --quantMode GeneCounts \
   --chimSegmentMin 15 --chimMultimapNmax 20 --chimOutType Junctions WithinBAM \
@@ -35,10 +35,10 @@ Hardware: **NVIDIA RTX 4090 D 48 GB (`sm_89`) + AMD Ryzen 9 9950X (16T)**, canon
 # Optional escape hatch for CPU-only execution (not an upstream STAR flag):
 #   add --useMetal No
 # Optional memory-tier override (default: Auto):
-#   GPUBIO_CUDA_TIER=full|hybrid50|hybrid25|mapped ./STAR_cuda_v014 ...
+#   GPUBIO_CUDA_TIER=full|hybrid50|hybrid25|mapped ./STAR_gpu ...
 
 # Multi-sample persistent mode (manifest.tsv: out_prefix<TAB>R1<TAB>R2)
-GPUBIO_SAMPLE_MANIFEST=manifest.tsv ./STAR_cuda_v014 --runThreadN 16 \
+GPUBIO_SAMPLE_MANIFEST=manifest.tsv ./STAR_gpu --runThreadN 16 \
   --genomeDir /path/to/grch38_idx ...
 ```
 All 205 upstream STAR 2.7.11b parameters remain accepted; the only additive option is optional `--useMetal No` (default `Yes`, also accepted explicitly for backward compatibility). See [`docs/V014_STAR_COMPAT.md`](docs/V014_STAR_COMPAT.md) for the v0.1.4 parameter-compatibility audit and matrix.

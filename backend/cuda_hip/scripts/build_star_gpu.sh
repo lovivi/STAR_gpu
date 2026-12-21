@@ -11,11 +11,11 @@
 # --force-cuda      rebuild cuda_hip_align_backend.o even if sources/flags are unchanged
 # --parity-dump     add env-gated per-read mapping signature dump (GPUBIO_DIFF_DUMP /
 #                   GPUBIO_DIFF_READS); see backend/cuda_hip/include/gpubio_diff_dump.h
-# --output NAME     binary name under the workspace root (default: STAR_cuda_s15)
+# --output NAME     extra binary copy under workspace root (default: STAR_gpu; STAR -> STAR_gpu symlink is always updated)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-OUT_BIN="STAR_cuda_s15"
+OUT_BIN="STAR_gpu"
 FORCE_CUDA=0
 PARITY_DUMP=0
 while [ $# -gt 0 ]; do
@@ -100,6 +100,9 @@ if ! make -j16 \
   tail -60 "$ROOT/build_cuda/make.log"
   exit 1
 fi
-cp STAR "$ROOT/STAR"
-[ "$OUT_BIN" = "STAR" ] || cp STAR "$ROOT/$OUT_BIN"
-echo "[4/4] Built $ROOT/$OUT_BIN  ($(stat -c '%s bytes, %y' "$ROOT/$OUT_BIN"))"
+cp STAR "$ROOT/STAR_gpu"
+ln -sfn STAR_gpu "$ROOT/STAR"
+if [ "$OUT_BIN" != "STAR" ] && [ "$OUT_BIN" != "STAR_gpu" ]; then
+  cp STAR "$ROOT/$OUT_BIN"
+fi
+echo "[4/4] Built $ROOT/STAR_gpu (STAR -> STAR_gpu; extra=$OUT_BIN; $(stat -c '%s bytes, %y' "$ROOT/STAR_gpu"))"
