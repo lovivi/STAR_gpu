@@ -36,7 +36,7 @@ CPU baseline: AMD Ryzen 9 9950X 16T (Linux); GPU: NVIDIA RTX 4090 D (CUDA 12.0) 
 | **PRJNA182344 500K** | 500K pairs (PE150) | 30.3 s ᵈ | **25.31 s** | — | **16.28 s (1.55×)** ᵍ | **7.8 s (3.9×)** | **10.45 s (2.90×)** |
 | **GEM-X 20M subset** (top100k) | 20.0M (10x PE150) | **287.1 s** | **132.3 s** | — | **ⁱ** | **21.1 s (13.6×)** ᶠ | **32.15 s ᵃ** |
 
-All datasets use the full heavy CLI (`--outSAMtype BAM SortedByCoordinate --quantMode GeneCounts --chimSegmentMin 15 --chimMultimapNmax 20 --chimOutType Junctions --peOverlapNbasesMin 12 --peOverlapMMp 0.1`) except where the layout column says otherwise; `—` = not benchmarked. `ᵃ` = measured on AMD Ryzen 7 9800X3D 8T host (no same-host CPU ratio shown where the CPU cell is from a different machine). `ᶜ` = AMD HIP vs same-host i5-14600K 16T CPU.'ⁱ` = macOS Metal now supports STARsolo (`CB_UMI_Simple` with separate barcode read, unblocked; Mac repo `bc58c0b`/`c6b8423`). Verified on M1 Max: on a SAsparseD=1 index, a 200K GEM-X STARsolo run runs through the Metal pipeline and is Solo/SJ/Log 0-DIFF (wall 10.7s vs CPU 48.4s); on S2/sparse-SA indexes (`SAsparseD>=2`) Metal safely falls back to exact CPU. Also fixed two latent memory issues: `PingPongSlot::init` now allocates `raw_slab` for `readNends` files (not `readNmates`, which caused a heap overflow on 2-file STARsolo input), and `seqDedup` is disabled for STARsolo. Rebuilt macOS bundle sha256 `73fac8f3e09ae32a608a10be6f40788ee5b235c9a055e226c1accb095ed2b0a2`. `ᵍ` = Mac PRJNA500K measured with the GRCh38 SAsparseD=2 index (warm cache), L1 0-DIFF.
+All datasets use the full heavy CLI (`--outSAMtype BAM SortedByCoordinate --quantMode GeneCounts --chimSegmentMin 15 --chimMultimapNmax 20 --chimOutType Junctions --peOverlapNbasesMin 12 --peOverlapMMp 0.1`) except where the layout column says otherwise; `—` = not benchmarked. `ᵃ` = measured on AMD Ryzen 7 9800X3D 8T host (no same-host CPU ratio shown where the CPU cell is from a different machine). `ᶜ` = AMD HIP vs same-host i5-14600K 16T CPU. `ⁱ` = macOS Metal now supports STARsolo (`CB_UMI_Simple` with separate barcode read, unblocked; Mac repo `bc58c0b`/`c6b8423`). Verified on M1 Max: on a SAsparseD=1 index, a 200K GEM-X STARsolo run runs through the Metal pipeline and is Solo/SJ/Log 0-DIFF (wall 10.7s vs CPU 48.4s); on S2/sparse-SA indexes (`SAsparseD>=2`) Metal safely falls back to exact CPU. Also fixed two latent memory issues: `PingPongSlot::init` now allocates `raw_slab` for `readNends` files (not `readNmates`, which caused a heap overflow on 2-file STARsolo input), and `seqDedup` is disabled for STARsolo. Rebuilt macOS bundle sha256 `73fac8f3e09ae32a608a10be6f40788ee5b235c9a055e226c1accb095ed2b0a2`. `ᵍ` = Mac PRJNA500K measured with the GRCh38 SAsparseD=2 index (warm cache), L1 0-DIFF.
 `ᶠ` = GEM-X 20M CUDA/CPU pair measured on 2026-12-22 with the GRCh38 v47 (SAsparseD=1) index; the AMD HIP cell uses the GRCh38 v50 SAsparseD=2 index on the 9800X3D host.
 `ᵈ` = warm-cache run (28.6 GB index pre-loaded). Parabricks 4.7.1 (`rna_fq2bam` / Droplet) is a vendor reference with different BAM/BQSR output settings, not a 0-DIFF baseline.
 
@@ -44,12 +44,12 @@ All datasets use the full heavy CLI (`--outSAMtype BAM SortedByCoordinate --quan
 
 Download the bundle for your platform from the [Releases](../../releases) page:
 
-| Bundle | Platform | Notes |
-| :--- | :--- | :--- |
-| `STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz` | Linux x86-64, NVIDIA CUDA 12 | Bundles `libcudart.so.12`; needs NVIDIA driver + AVX2/FMA CPU |
-| `STAR_gpu-0.1.6-linux-x86_64-hip-gfx1100.tar.gz` | Linux x86-64, AMD ROCm HIP (gfx1100) | Bundles ROCm 7.2 userspace libs; tested on RX 7900 XTX |
-| `STAR_gpu-0.1.6-macos-arm64-metal.tar.gz` | macOS Apple Silicon (arm64) Metal | Bundles `libomp.dylib`; built & verified on M1 Max |
-| `STAR_gpu-0.1.4-linux-x86_64-cuda.tar.gz` | Legacy v0.1.4 Linux x86-64, NVIDIA CUDA | Previous stable CLI-compatibility baseline |
+| Bundle | Platform | Notes | SHA256 |
+| :--- | :--- | :--- | :--- |
+| `STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz` | Linux x86-64, NVIDIA CUDA 12 | Bundles `libcudart.so.12`; needs NVIDIA driver + AVX2/FMA CPU | `0b8ecd853cccecce482c15e1c114f3c8d909383cc42f89834c80cc04d2519fa4` |
+| `STAR_gpu-0.1.6-linux-x86_64-hip-gfx1100.tar.gz` | Linux x86-64, AMD ROCm HIP (gfx1100) | Bundles ROCm 7.2 userspace libs; tested on RX 7900 XTX | `276b3b1ac43600a31066cece4d6244d9edff88bc80735d44998a2ec583e50e52` |
+| `STAR_gpu-0.1.6-macos-arm64-metal.tar.gz` | macOS Apple Silicon (arm64) Metal | Bundles `libomp.dylib`; built & 0-DIFF verified on M1 Max (bulk + STARsolo) | `73fac8f3e09ae32a608a10be6f40788ee5b235c9a055e226c1accb095ed2b0a2` |
+| `STAR_gpu-0.1.4-linux-x86_64-cuda.tar.gz` | Legacy v0.1.4 Linux x86-64, NVIDIA CUDA | Previous stable CLI-compatibility baseline | `6885223d96b1ab5c0ed277db72ecd4e2bb8f3431a63db8439d16ec62f043d645` |
 
 ```bash
 tar -xzf STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz   # or the macos / hip bundle
