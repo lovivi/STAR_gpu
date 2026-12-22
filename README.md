@@ -49,7 +49,6 @@ Download the bundle for your platform from the [Releases](../../releases) page:
 | `STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz` | Linux x86-64, NVIDIA CUDA 12 | Bundles `libcudart.so.12`; needs NVIDIA driver + AVX2/FMA CPU | `0b8ecd853cccecce482c15e1c114f3c8d909383cc42f89834c80cc04d2519fa4` |
 | `STAR_gpu-0.1.6-linux-x86_64-hip-gfx1100.tar.gz` | Linux x86-64, AMD ROCm HIP (gfx1100) | Bundles ROCm 7.2 userspace libs; tested on RX 7900 XTX | `276b3b1ac43600a31066cece4d6244d9edff88bc80735d44998a2ec583e50e52` |
 | `STAR_gpu-0.1.6-macos-arm64-metal.tar.gz` | macOS Apple Silicon (arm64) Metal | Bundles `libomp.dylib`; built & 0-DIFF verified on M1 Max (bulk + STARsolo) | `73fac8f3e09ae32a608a10be6f40788ee5b235c9a055e226c1accb095ed2b0a2` |
-| `STAR_gpu-0.1.4-linux-x86_64-cuda.tar.gz` | Legacy v0.1.4 Linux x86-64, NVIDIA CUDA | Previous stable CLI-compatibility baseline | `6885223d96b1ab5c0ed277db72ecd4e2bb8f3431a63db8439d16ec62f043d645` |
 
 ```bash
 tar -xzf STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz   # or the macos / hip bundle
