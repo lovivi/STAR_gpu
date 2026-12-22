@@ -2,6 +2,7 @@
 #import <Metal/Metal.h>
 
 #include "metal_align_backend.hpp"
+#include "msl_ops_stripped.inc"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -71,9 +72,20 @@ static std::string read_stripped_header(const std::string& path) {
     return out;
 }
 
+static std::string msl_ops_body(const std::string& ops_header_path) {
+    // Release builds embed the stripped header (kGpubioMslOpsStripped) so no fixed
+    // build-machine path is needed at runtime; the on-disk path remains a dev fallback.
+    if (kGpubioMslOpsStripped[0] != '\0') return std::string(kGpubioMslOpsStripped);
+    std::string body = read_stripped_header(ops_header_path);
+    if (body.empty()) {
+        std::fprintf(stderr, "[MetalAlignBackend] WARNING: ops header not found at '%s' and embedded copy missing; GPU path disabled\n", ops_header_path.c_str());
+    }
+    return body;
+}
+
 static std::string build_msl_primary_source(const std::string& ops_header_path) {
     std::ostringstream ss;
-    ss << read_stripped_header(ops_header_path) << "\n";
+    ss << msl_ops_body(ops_header_path) << "\n";
     ss << R"(
 using namespace gpubio::ops;
 
@@ -6056,7 +6068,7 @@ kernel void star_mmp_wire_uat_kernel(
 // Secondary MSL Library (lazy-compiled ONLY for <32GB multi-shard fallback or TG-SRAM ablation tests)
 static std::string build_msl_secondary_source(const std::string& ops_header_path) {
     std::ostringstream ss;
-    ss << read_stripped_header(ops_header_path) << "\n";
+    ss << msl_ops_body(ops_header_path) << "\n";
     ss << R"(
 using namespace gpubio::ops;
 
