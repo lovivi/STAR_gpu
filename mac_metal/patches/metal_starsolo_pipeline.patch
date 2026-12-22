@@ -1,0 +1,232 @@
+--- a/third_party/STAR/source/StarMetalPipeline.cpp
++++ b/third_party/STAR/source/StarMetalPipeline.cpp
+@@ -723,7 +723,9 @@
+ bool StarMetalPipeline::canRun(Parameters& P) {
+     if (P.useMetal != "Yes" && P.useMetal != "yes" && P.useMetal != "1") return false;
+     if (P.pGe.gType == 101) return false;          // SuperTranscriptome uses SpliceGraph
+-    if (P.pSolo.type != 0) return false;           // STARsolo barcode pipeline
++    if (P.pGe.gSAsparseD > 1) return false;        // Metal Tier-2 certifier requires dense SA (SAsparseD<=1); S2/sparse indexes use exact CPU path for guaranteed 0-DIFF
++    if (P.pSolo.type != 0 && !(P.pSolo.type == P.pSolo.SoloTypes::CB_UMI_Simple &&
++                                P.readNmates == 1 && P.readNends == 2)) return false;
+     if (P.readFilesTypeN != 1) return false;       // Only FASTQ/FASTA
+     if (P.readNends < 1 || P.readNends > 2) return false;
+     if (P.outFilterBySJoutStage != 0) return false;
+@@ -881,7 +883,7 @@
+     Genome* g_ptr = &mapGen;
+     g_prebind_thread = Pthread8MB([p_ptr, g_ptr]() {
+         if (bindMetalIndexInto(*p_ptr, *g_ptr, false, g_prebound)) {
+-            uint32_t nm = p_ptr->readNmates;
++            uint32_t nm = p_ptr->readNends; // raw_slab covers all read FILES (incl. STARsolo barcode read)
+             g_prebound.pre_slots.reset(new PingPongSlot[kNumSlots]);
+             g_prebound.pre_n_mates = nm;
+             for (uint32_t s = 0; s < kNumSlots; ++s) {
+@@ -960,12 +962,49 @@
+     auto inject_and_stitch = [&](ReadAlign* tRA,
+                                  const gpubio::ops::SeedPiece* pcs,
+                                  const gpubio::ops::ReadSeedSummary* sum,
+-                                 bool gpu_ok) {
+-        if (!gpu_ok || sum == nullptr || sum->fast_ok == 3U || sum->fast_ok == 5U || sum->overflow != 0 || sum->n_p > tRA->P.seedPerReadNmax) {
++                                 bool gpu_ok,
++                                 const uint8_t* seq_num) {
++        bool geom_ok = (sum != nullptr && sum->n_p > 0U && sum->n_p <= 64U && sum->n_p <= tRA->P.seedPerReadNmax);
++        if (geom_ok) {
++            for (uint32_t ip = 0; ip < sum->n_p; ++ip) {
++                const uint32_t rs = pcs[ip].r_start, ln = pcs[ip].length;
++                uint32_t m_off = 0U, m_len = tRA->Lread;
++                if (tRA->readNmates == 2) {
++                    if (pcs[ip].i_frag() == 0U) { m_off = 0U; m_len = tRA->readLength[0]; }
++                    else { m_off = tRA->readLength[0] + 1U; m_len = tRA->readLength[1]; }
++                }
++                if (ln == 0U || rs < m_off || rs + ln > m_off + m_len) { geom_ok = false; break; }
++            }
++        }
++        // STARsolo: non-fast paths must run exact CPU mapOneRead() (includes maxMappableLength2strands
++        // and exact qualitySplit/PC bookkeeping); pre-seeded stitchPieces shortcuts are PE-tuned only.
++        if (tRA->P.pSolo.type != 0) {
++            if (tRA->Lread > 0 && seq_num != nullptr) {
++                std::memcpy(tRA->Read1[0], seq_num, tRA->Lread);
++                tRA->Read1[0][tRA->Lread] = '\0';
++            }
+             tRA->hasGpuPreResolvedSA = false;
+             tRA->mapOneRead();
+             return;
+         }
++        if (!gpu_ok || !geom_ok || sum->fast_ok == 3U || sum->fast_ok == 5U || sum->overflow != 0) {
++            tRA->hasGpuPreResolvedSA = false;
++            tRA->mapOneRead();
++            return;
++        }
++        // Fill Read1 exactly as readLoad()+oneRead() before stitchPieces():
++        // seq_num is the exact numeric combined read searched on GPU ([mate0 | spacer | revcomp(mate1)]).
++        // In CPU oneRead(), Read1[0] holds [mate0 | spacer | mate1_in_genome_strand?] — mirror oneRead():
++        std::memcpy(tRA->Read1[0], seq_num, tRA->Lread);
++        tRA->Read1[0][tRA->Lread] = '\0';
++        if (tRA->readNmates == 2) {
++            // CPU Read1[0]: mate0 | MARK_FRAG_SPACER_BASE | revcomp(mate1) (ReadAlign_oneRead.cpp:47-52)
++            // seq_num already has revcomp(mate1) after spacer, which matches CPU Read1[0].
++            // Also make sure seq_num spacer position matches readLength[0].
++            tRA->Read1[0][tRA->readLength[0]] = static_cast<char>(MARK_FRAG_SPACER_BASE);
++        }
++        complementSeqNumbers(tRA->Read1[0], tRA->Read1[1], tRA->Lread);
++        for (uint ii = 0; ii < tRA->Lread; ii++) tRA->Read1[2][tRA->Lread - ii - 1] = tRA->Read1[1][ii];
+         tRA->revertStrand = false;
+         tRA->resetN();
+ 
+@@ -1056,12 +1095,12 @@
+ 
+     std::unique_ptr<PingPongSlot[]> fallback_slots;
+     PingPongSlot* slots = nullptr;
+-    if (used_prebind && local_state.pre_slots && local_state.pre_n_mates == P.readNmates) {
++    if (used_prebind && local_state.pre_slots && local_state.pre_n_mates == P.readNends) {
+         slots = local_state.pre_slots.get();
+     } else {
+         fallback_slots.reset(new PingPongSlot[kNumSlots]);
+         for (uint32_t s = 0; s < kNumSlots; ++s) {
+-            fallback_slots[s].init(P.readNmates);
++            fallback_slots[s].init(P.readNends);
+         }
+         slots = fallback_slots.get();
+     }
+@@ -1329,7 +1368,7 @@
+     };
+     static constexpr size_t kDedupBuckets = 131072; // 128K slots
+     static constexpr size_t kDedupMaxTr   = 24;
+-    const bool use_seq_dedup = (!P.var.yes && !P.wasp.yes && P.outFilterBySJoutStage == 0 &&
++    const bool use_seq_dedup = (P.pSolo.type == 0 && !P.var.yes && !P.wasp.yes && P.outFilterBySJoutStage == 0 &&
+                                 P.outFilterMultimapNmax <= kDedupMaxTr &&
+                                 std::getenv("GPUBIO_NO_SEQ_DEDUP") == nullptr);
+     struct DedupSlot {
+@@ -1399,7 +1438,7 @@
+     };
+     const bool hasAttrNM = P.outSAMattrPresent.NM || vecHasAttr(P.outSAMattrOrder, ATTR_NM) || vecHasAttr(P.outSAMattrOrderQuant, ATTR_NM);
+     const bool hasAttrMD = P.outSAMattrPresent.MD || vecHasAttr(P.outSAMattrOrder, ATTR_MD) || vecHasAttr(P.outSAMattrOrderQuant, ATTR_MD);
+-    const bool needReadDataForOutput = (P.outSAMbool || P.outBAMunsorted || P.outBAMcoord || P.quant.trSAM.yes || P.outReadsUnmapped == "Fastx");
++    const bool needReadDataForOutput = (P.outSAMbool || P.outBAMunsorted || P.outBAMcoord || P.quant.trSAM.yes || P.outReadsUnmapped == "Fastx" || P.pSolo.type != 0);  // solo needs Read0/Qual0 for CB/UMI even with --outSAMtype None
+ 
+     struct SavedReadPtrs {
+         char* readName = nullptr;
+@@ -1411,7 +1450,7 @@
+     for (int it = 0; it < P.runThreadN; ++it) {
+         ReadAlign* r = RAchunk[it]->RA;
+         savedPtrs[it].readName = r->readName;
+-        for (uint32_t im = 0; im < P.readNmates; ++im) {
++        for (uint32_t im = 0; im < P.readNends; ++im) {
+             savedPtrs[it].readNameMates[im] = r->readNameMates[im];
+             savedPtrs[it].read0[im] = r->Read0[im];
+             savedPtrs[it].qual0[im] = r->Qual0[im];
+@@ -1442,6 +1481,21 @@
+                     RA->Qual0[im] = sl.raw_slab[im].get() + rm.spans[im].qual_off;
+                 }
+             }
++            if (P.pSolo.type != 0 && P.readNends > P.readNmates) {
++                // STARsolo separate barcode read: SoloReadBarcode::getCBandUMI() indexes
++                // Read0[pSolo.barcodeRead] (= readNends-1). R1 is already in raw_slab[1].
++                for (uint32_t im = P.readNmates; im < P.readNends; ++im) {
++                    RA->readNameMates[im] = const_cast<char*>(rm.name);
++                    RA->Read0[im] = sl.raw_slab[im].get() + rm.spans[im].seq_off;
++                    if (rm.read_file_type == 1U) {
++                        RA->Qual0[im] = savedPtrs[tid].qual0[im];
++                        std::memset(RA->Qual0[im], 'A', rm.spans[im].seq_len);
++                        RA->Qual0[im][rm.spans[im].seq_len] = '\0';
++                    } else {
++                        RA->Qual0[im] = sl.raw_slab[im].get() + rm.spans[im].qual_off;
++                    }
++                }
++            }
+         };
+ 
+         while (true) {
+@@ -1465,10 +1519,57 @@
+                 }
+                 if (P.readNmates == 1) RA->readLength[1] = 0;
+ 
++                if (P.pSolo.type != 0 && P.readNends > P.readNmates) {
++                    // STARsolo: R1 is the barcode read, not a genome mate. Match readLoad()+oneRead():
++                    // Read0[1]/Qual0[1] stay bound to raw R1, readLengthOriginal[1]=R1 length, readLength[1]=0.
++                    for (uint32_t im = P.readNmates; im < P.readNends; ++im) {
++                        RA->readLengthOriginal[im]       = rm.spans[im].seq_len;
++                        RA->readLength[im]               = 0;
++                        RA->clipMates[im][0].clippedN    = 0;
++                        RA->clipMates[im][1].clippedN    = 0;
++                        RA->clipMates[im][0].clippedInfo = rm.spans[im].plus_char;
++                    }
++                }
++                if (P.pSolo.type != 0) {
++                    // CPU ReadAlign_oneRead() fills RA->qualHist for the RNA read (Solo summary Q30 bases).
++                    // The GPU pipeline never calls oneRead(), so accumulate the same histogram here for mate 0.
++                    const char* q0 = sl.raw_slab[0].get() + rm.spans[0].qual_off;
++                    const uint32_t qc5 = rm.clipped_5p[0];
++                    const uint32_t qc3 = rm.clipped_3p[0];
++                    const uint32_t qLorig = rm.spans[0].seq_len;
++                    // Summary.csv only consumes sum(qualHist) and sum(qualHist[q>=base+30]).
++                    // Count Q30 bases scalar-wise and accumulate into two representative bins
++                    // (0 and threshold), preserving the exact sums that Summary.csv reads.
++                    const uint32_t qb0 = qc5, qb1 = (qLorig > qc3) ? (qLorig - qc3) : 0U;
++                    const int qthr = int(P.readQualityScoreBase) + 30;
++                    if (qthr > 0 && qthr < 256 && qb1 > qb0) {
++                        uint64_t q_hi = 0ULL;
++                        for (uint32_t ix = qb0; ix < qb1; ++ix) q_hi += (static_cast<unsigned char>(q0[ix]) >= static_cast<unsigned>(qthr)) ? 1ULL : 0ULL;
++                        const uint64_t q_tot = uint64_t(qb1 - qb0);
++                        RA->qualHist[0][0] += (q_tot - q_hi);
++                        RA->qualHist[0][static_cast<uint32_t>(qthr)] += q_hi;
++                    } else {
++                        for (uint32_t ix = qc5; ix + qc3 < qLorig; ++ix) {
++                            RA->qualHist[0][static_cast<uint8_t>(q0[ix])]++;
++                        }
++                    }
++                }
++
+                 uint Lcomb = rm.l_read;
+                 RA->Lread                  = Lcomb;
+                 RA->readLengthPairOriginal = rm.l_read_orig;
+                 const uint8_t* combSeq     = sl.seq_flat + size_t(r) * kSeqStride;
++                // Universal Read1 numeric-buffer sync (exact ReadAlign_oneRead layout):
++                // every downstream CPU path (mapOneRead / stitchPieces / alignScore) relies on
++                // Read1[0]=forward numbers, Read1[1]=complement, Read1[2]=reverse complement.
++                // combSeq in slot.seq_flat is already numeric ([mate0|spacer|revcomp(mate1)]).
++                if (P.pSolo.type != 0 && Lcomb > 0 && Lcomb <= DEF_readSeqLengthMax) {
++                    std::memcpy(RA->Read1[0], combSeq, Lcomb);
++                    RA->Read1[0][Lcomb] = '\0';
++                    if (P.readNmates == 2) RA->Read1[0][rm.mate_len[0]] = static_cast<char>(MARK_FRAG_SPACER_BASE);
++                    complementSeqNumbers(RA->Read1[0], RA->Read1[1], Lcomb);
++                    for (uint ii = 0; ii < Lcomb; ii++) RA->Read1[2][Lcomb - ii - 1] = RA->Read1[1][ii];
++                }
+ 
+                 RA->statsRA.readN++;
+                 RA->statsRA.readBases += RA->readLength[0] + RA->readLength[1];
+@@ -3013,7 +3114,7 @@
+                             }
+                         }
+                         if (!mm_fast_ok) {
+-                            inject_and_stitch(RA, p_pcs, p_sum, gpu_ok);
++                            inject_and_stitch(RA, p_pcs, p_sum, gpu_ok, sl.seq_flat + size_t(r) * kSeqStride);
+                         }
+                     }
+                     auto fb_t1 = diag_fast ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+@@ -3251,7 +3352,7 @@
+                             mRA->peMergeParentScore = (RA->trBest != nullptr) ? RA->trBest->maxScore : 0;
+                             mRA->peMergeParentLenSum = RA->readLength[0] + RA->readLength[1];
+                             mRA->peMergeParentRA = RA;
+-                            inject_and_stitch(mRA, m_pcs, m_sum, gpu_ok);
++                            inject_and_stitch(mRA, m_pcs, m_sum, gpu_ok, sl.seq_flat + size_t(mg_idx) * kSeqStride);
+                             mRA->peMergeParentScore = 0;
+                             mRA->peMergeParentLenSum = 0;
+                             mRA->peMergeParentRA = nullptr;
+@@ -3275,7 +3376,7 @@
+                     if (!RA->peOv.yes && p_prepopulated && p_prepop_need_chim && P.pCh.segmentMin > 0 &&
+                         (P.pCh.multimapNmax == 0 ||
+                          RA->trBest->maxScore <= intScore(RA->readLength[0] + RA->readLength[1]) - intScore(P.pCh.nonchimScoreDropMin))) {
+-                        inject_and_stitch(RA, p_pcs, p_sum, gpu_ok);
++                        inject_and_stitch(RA, p_pcs, p_sum, gpu_ok, sl.seq_flat + size_t(r) * kSeqStride);
+                         p_prepopulated = false;
+                     }
+ 
+@@ -3745,7 +3846,7 @@
+     for (int it = 0; it < P.runThreadN; ++it) {
+         ReadAlign* r = RAchunk[it]->RA;
+         r->readName = savedPtrs[it].readName;
+-        for (uint32_t im = 0; im < P.readNmates; ++im) {
++        for (uint32_t im = 0; im < P.readNends; ++im) {
+             r->readNameMates[im] = savedPtrs[it].readNameMates[im];
+             r->Read0[im] = savedPtrs[it].read0[im];
+             r->Qual0[im] = savedPtrs[it].qual0[im];

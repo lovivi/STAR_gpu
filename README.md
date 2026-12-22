@@ -123,3 +123,12 @@ STAR_gpu is licensed under the **MIT + NO CLAUDE License (`MITNC-1.0`)**, SPDX `
 - Bundled third-party runtime libraries (NVIDIA CUDA runtime, AMD ROCm libraries, `libomp`) remain subject to their respective upstream licenses.
 
 GPU backend & STAR_gpu modifications: Copyright (c) 2026 Song Jie (STAR_gpu contributors).
+
+## Building on macOS Apple Silicon (Metal)
+
+With a STAR 2.7.11b source tree (including the gpubio Metal integration host files) placed under `third_party/STAR/source`:
+
+```bash
+bash mac_metal/scripts/build_star_gpu_mac.sh /path/to/STAR/source
+```
+This applies `mac_metal/patches/metal_starsolo_pipeline.patch` (STARsolo enablement + `raw_slab` heap-bounds fix + `SAsparseD<=1` dense-SA gate) and the CLI compatibility layer, embeds the Metal ops header into the binary, and links `libomp` from `OMP_PREFIX` (default `/opt/homebrew/opt/libomp`).
