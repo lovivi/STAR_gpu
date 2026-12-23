@@ -20,4 +20,4 @@ done
 if [ "$is_dep" -eq 0 ]; then
     args+=("-DCOMPILE_FOR_MAC" "-mcpu=apple-m1")
 fi
-exec clang++ "${args[@]}" -L"${OMP_PREFIX}/lib" -lomp -Wno-deprecated-register -Wno-unused-command-line-argument
+exec clang++ "${args[@]}" -L"${OMP_PREFIX}/lib" -lomp -Wno-register -Wno-deprecated-register -Wno-unused-command-line-argument
