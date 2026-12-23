@@ -21,11 +21,91 @@ import re
 import sys
 
 
+def apply_host_parity_fixes(src: Path) -> None:
+    """Host parity fixes for bulk fast-path emission and exact upstream fallback (0-DIFF)."""
+    # 1. StarMetalPipeline.cpp
+    mp = src / "StarMetalPipeline.cpp"
+    if mp.is_file():
+        t = mp.read_text()
+        if "uSubWinNonEmpty" not in t:
+            old_entry = "if (gpu_ok && (p_sum->fast_ok == 1U || p_sum->fast_ok == 2U || (p_sum->fast_ok == 4U && novel_score_safe)) &&"
+            new_entry = "if (gpu_ok && ((p_sum->fast_ok == 1U && P.pSolo.type != 0) || p_sum->fast_ok == 2U || (p_sum->fast_ok == 4U && novel_score_safe)) &&"
+            if old_entry in t:
+                t = t.replace(old_entry, new_entry, 1)
+            old_fb1 = "            tRA->hasGpuPreResolvedSA = false;\n            tRA->mapOneRead();\n            return;"
+            new_fb1 = "            tRA->hasGpuPreResolvedSA = false;\n            gpubio_set_preresolved_sa(nullptr);\n            tRA->mapOneRead();\n            return;"
+            assert old_fb1 in t, "fallback mapOneRead anchor missing"
+            t = t.replace(old_fb1, new_fb1, 1)
+            old_st = "        } else if (tRA->nA > 0) {\n            tRA->stitchPieces(tRA->Read1, tRA->Lread);\n        } else {"
+            new_st = """        } else if (tRA->nA > 0) {
+            tRA->stitchPieces(tRA->Read1, tRA->Lread);
+            if (tRA->nW == 0 && tRA->Lread >= tRA->P.outFilterMatchNmin) {
+                // Rare zero-window boundary: run exact upstream mapOneRead with properly populated
+                // complement/reverse arrays (as upstream peMergeMates does) ONLY to determine unmapType,
+                // then restore zero-window unmapped state so no alignment output changes.
+                const uint savedLread = tRA->Lread;
+                const uint savedRL0 = tRA->readLength[0], savedRL1 = tRA->readLength[1];
+                const uint savedRNm = tRA->readNmates;
+                const uint savedRO0 = tRA->readLengthOriginal[0], savedRO1 = tRA->readLengthOriginal[1];
+                tRA->readLength[0] = savedLread; tRA->readLength[1] = 0; tRA->readNmates = 1;
+                tRA->readLengthOriginal[0] = savedLread; tRA->readLengthOriginal[1] = 0;
+                complementSeqNumbers(tRA->Read1[0], tRA->Read1[1], savedLread);
+                for (uint ii = 0; ii < savedLread; ii++) tRA->Read1[2][savedLread - ii - 1] = tRA->Read1[1][ii];
+                tRA->hasGpuPreResolvedSA = false;
+                gpubio_set_preresolved_sa(nullptr);
+                tRA->mapOneRead();
+                tRA->uSubWinNonEmpty = (tRA->nW > 0);
+                tRA->readLength[0] = savedRL0; tRA->readLength[1] = savedRL1; tRA->readNmates = savedRNm;
+                tRA->readLengthOriginal[0] = savedRO0; tRA->readLengthOriginal[1] = savedRO1;
+                complementSeqNumbers(tRA->Read1[0], tRA->Read1[1], savedLread);
+                for (uint ii = 0; ii < savedLread; ii++) tRA->Read1[2][savedLread - ii - 1] = tRA->Read1[1][ii];
+                tRA->nW = 0; tRA->nTr = 0; tRA->mapMarker = MARKER_NO_GOOD_WINDOW;
+                tRA->trBest = tRA->trInit;
+                tRA->trInit->maxScore = 0; tRA->trInit->nMatch = 0; tRA->trInit->rLength = 0;
+            }
+        } else {"""
+            assert old_st in t, "stitchPieces branch anchor missing"
+            t = t.replace(old_st, new_st, 1)
+            guard_anchor = "        if (!gpu_ok || sum == nullptr || sum->fast_ok == 3U || sum->overflow != 0 || sum->n_p > tRA->P.seedPerReadNmax) {"
+            assert guard_anchor in t
+            t = t.replace(guard_anchor, "        tRA->uSubWinNonEmpty = false;\n" + guard_anchor, 1)
+            old_mf = "                    RA->multMapSelect();\n                    RA->mappedFilter();"
+            new_mf = """                    RA->multMapSelect();
+                    RA->mappedFilter();
+                    if (RA->uSubWinNonEmpty && RA->unmapType == 0) {
+                        RA->unmapType = 1;
+                        RA->statsRA.unmappedOther--;
+                        RA->statsRA.unmappedShort++;
+                    }"""
+            assert old_mf in t, "mappedFilter anchor missing"
+            t = t.replace(old_mf, new_mf, 1)
+            mp.write_text(t)
+
+    hp = src / "ReadAlign.h"
+    if hp.is_file() and "uSubWinNonEmpty" not in hp.read_text():
+        hs = hp.read_text()
+        assert "        bool hasGpuPreResolvedSA;" in hs
+        hp.write_text(hs.replace("        bool hasGpuPreResolvedSA;", "        bool hasGpuPreResolvedSA;\n        bool uSubWinNonEmpty;", 1))
+
+    cp = src / "ReadAlign.cpp"
+    if cp.is_file() and "uSubWinNonEmpty = false;" not in cp.read_text():
+        cs = cp.read_text()
+        assert "        hasGpuPreResolvedSA = false;" in cs
+        cp.write_text(cs.replace("        hasGpuPreResolvedSA = false;", "        hasGpuPreResolvedSA = false;\n        uSubWinNonEmpty = false;", 1))
+
+    m1 = src / "ReadAlign_mapOneRead.cpp"
+    if m1.is_file() and "if (L==0) break;" not in m1.read_text():
+        ms = m1.read_text()
+        assert "                        Lmapped+=L;" in ms
+        m1.write_text(ms.replace("                        Lmapped+=L;", "                        Lmapped+=L;\n                        if (L==0) break; // avoid non-advancing loop", 1))
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: apply_starcompat.py <star_source_dir>", file=sys.stderr)
         return 2
     src = Path(sys.argv[1])
+    apply_host_parity_fixes(src)
 
     # --- 1. GPU on by default; upstream STAR command needs no extra flag ----
     p = src / "parametersDefault"
