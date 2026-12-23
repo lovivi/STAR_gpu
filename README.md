@@ -134,7 +134,7 @@ make -j"$(nproc)" \
 ./STAR --version
 ```
 
-Alternatively, the scripted build `bash backend/cuda_hip/scripts/build_star_gpu.sh` uses the same layout (`star_gpu/source`) and also produces `./STAR_gpu` with a `STAR` symlink (the script defaults to CUDA `/usr/local/cuda-12.0` and `sm_89`). To create a self-contained tarball with `libcudart` bundled, run `bash backend/cuda_hip/scripts/package_star_gpu.sh`.
+Alternatively, the scripted build `bash backend/cuda_hip/scripts/build_star_gpu.sh` uses the same layout (`star_gpu/source`) and also produces `./STAR_gpu` with a `STAR` symlink (the script honors `CUDA_HOME` (default `/usr/local/cuda`) and `ARCH` (default `sm_89`, e.g. `CUDA_HOME=/usr/local/cuda ARCH=sm_90 bash backend/cuda_hip/scripts/build_star_gpu.sh`)). To create a self-contained tarball with `libcudart` bundled, run `bash backend/cuda_hip/scripts/package_star_gpu.sh`.
 
 ### Linux — AMD ROCm HIP (example: gfx1100)
 

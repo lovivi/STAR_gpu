@@ -28,8 +28,11 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-export PATH="/usr/lib/wsl/lib:/usr/local/cuda-12.0/bin:$ROOT/bin:$PATH"
-export LD_LIBRARY_PATH="/usr/lib/wsl/lib:/usr/local/cuda-12.0/lib64:${LD_LIBRARY_PATH:-}"
+CUDA_HOME="${CUDA_HOME:-/usr/local/cuda}"
+if [ ! -d "$CUDA_HOME/bin" ] && [ -d /usr/local/cuda-12.0/bin ]; then CUDA_HOME=/usr/local/cuda-12.0; fi
+ARCH="${ARCH:-sm_89}"
+export PATH="/usr/lib/wsl/lib:$CUDA_HOME/bin:$ROOT/bin:$PATH"
+export LD_LIBRARY_PATH="/usr/lib/wsl/lib:$CUDA_HOME/lib64:${LD_LIBRARY_PATH:-}"
 cd "$ROOT"
 
 echo "[1/4] Applying source patches (from *.orig snapshots)"
@@ -48,7 +51,7 @@ echo "[1/4] parity_dump=$PARITY_DUMP"
 
 echo "[2/4] Building CUDA backend"
 LIB="$ROOT/build_cuda/libgpubio_cuda_hip_backend.a"
-CUDA_FLAGS="-O3 -std=c++17 -arch=sm_89 -Xcompiler -fPIC -Xptxas -v -DGPUBIO_ENABLE_CUDA=1 -Ibackend/cuda_hip/include -Ibackend/cuda_hip/kernels"
+CUDA_FLAGS="-O3 -std=c++17 -arch=$ARCH -Xcompiler -fPIC -Xptxas -v -DGPUBIO_ENABLE_CUDA=1 -Ibackend/cuda_hip/include -Ibackend/cuda_hip/kernels"
 NEED_CUDA=$FORCE_CUDA
 if [ "$NEED_CUDA" -eq 0 ]; then
   if [ ! -f "$LIB" ] || [ ! -f "$ROOT/build_cuda/nvcc.flags" ] || [ "$(cat "$ROOT/build_cuda/nvcc.flags" 2>/dev/null)" != "$CUDA_FLAGS" ]; then
@@ -97,7 +100,7 @@ rm -f STAR StarMetalPipeline.o stitchWindowAligns.o ReadAlign_alignBAM.o htslib/
 if ! make -j16 \
   CXXFLAGS_SIMD="-mavx2 -mfma -fopenmp" \
   CXXFLAGSextra="-O3 -mavx2 -mfma -mtune=generic -fopenmp -I$ROOT/backend/cuda_hip/include -I$ROOT/backend/cuda_hip/star_bridge -std=c++17" \
-  LDFLAGSextra="$LIB $ZLIB_NG_LIB -L/usr/local/cuda-12.0/lib64 '-Wl,-rpath,\$\$ORIGIN/../lib' '-Wl,-rpath,\$\$ORIGIN/lib' -Wl,-rpath,/usr/local/cuda-12.0/lib64 -lcudart -ldl -fopenmp" \
+  LDFLAGSextra="$LIB $ZLIB_NG_LIB -L$CUDA_HOME/lib64 '-Wl,-rpath,\$\$ORIGIN/../lib' '-Wl,-rpath,\$\$ORIGIN/lib' -Wl,-rpath,$CUDA_HOME/lib64 -lcudart -ldl -fopenmp" \
   BUILD_PLACE="${STAR_GPU_BUILD_PLACE:-STAR_gpu}" \
   GIT_BRANCH_COMMIT_DIFF="${STAR_GPU_GIT_INFO:--D'GIT_BRANCH_COMMIT_DIFF=\"STAR_gpu-$(git rev-parse --short HEAD 2>/dev/null || echo source)\"'}" \
   STAR > "$ROOT/build_cuda/make.log" 2>&1; then
