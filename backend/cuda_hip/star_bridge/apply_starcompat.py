@@ -100,12 +100,50 @@ def apply_host_parity_fixes(src: Path) -> None:
         m1.write_text(ms.replace("                        Lmapped+=L;", "                        Lmapped+=L;\n                        if (L==0) break; // avoid non-advancing loop", 1))
 
 
+def apply_l3_bulk_chim_parity(src: Path) -> None:
+    """Restrict non-exact multi-locus/JDB fast emission when chimeric detection is on in bulk CLI."""
+    mp = src / "StarMetalPipeline.cpp"
+    if not mp.is_file():
+        return
+    t = mp.read_text()
+    if "L3 bulk chim gate" in t:
+        return
+    marker = "/* L3 bulk chim gate */"
+    reps = [
+        (
+            "if (gpu_ok && ((p_sum->fast_ok == 1U && P.pSolo.type != 0) || p_sum->fast_ok == 2U || (p_sum->fast_ok == 4U && novel_score_safe)) &&",
+            "if (gpu_ok && ((p_sum->fast_ok == 1U && P.pSolo.type != 0) || ((p_sum->fast_ok == 2U || (p_sum->fast_ok == 4U && novel_score_safe)) && !(P.pCh.segmentMin > 0 && P.pSolo.type == 0))) &&",
+        ),
+        (
+            "if (!used_fast_contig && gpu_ok && p_sum->fast_ok == 5U &&",
+            "if (!used_fast_contig && gpu_ok && p_sum->fast_ok == 5U && !(P.pCh.segmentMin > 0 && P.pSolo.type == 0) &&",
+        ),
+        (
+            "if (gpu_ok && (m_sum->fast_ok == 1U || m_sum->fast_ok == 2U) &&",
+            "if (gpu_ok && !(P.pCh.segmentMin > 0 && P.pSolo.type == 0) && (m_sum->fast_ok == 1U || m_sum->fast_ok == 2U) &&",
+        ),
+        (
+            "if (!m_prepopulated && gpu_ok && m_sum->fast_ok == 5U &&",
+            "if (!m_prepopulated && gpu_ok && !(P.pCh.segmentMin > 0 && P.pSolo.type == 0) && m_sum->fast_ok == 5U &&",
+        ),
+    ]
+    for old, new in reps:
+        if new in t:
+            continue
+        assert old in t, f"L3 gate anchor not found: {old[:50]}"
+        t = t.replace(old, new, 1)
+    # Store marker as a comment at the end of file for idempotence
+    t = t.rstrip() + "\n// " + marker.split("/* ")[1] + "\n"
+    mp.write_text(t)
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: apply_starcompat.py <star_source_dir>", file=sys.stderr)
         return 2
     src = Path(sys.argv[1])
     apply_host_parity_fixes(src)
+    apply_l3_bulk_chim_parity(src)
 
     # --- 1. GPU on by default; upstream STAR command needs no extra flag ----
     p = src / "parametersDefault"
