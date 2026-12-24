@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 VER="0.1.6"
 if [ "${1:-}" = "--version" ]; then VER="${2:?missing version}"; shift 2; fi
 
-bash "$ROOT/backend/cuda_hip/scripts/build_star_gpu.sh"
+if [ "${SKIP_BUILD:-0}" != "1" ]; then bash "$ROOT/backend/cuda_hip/scripts/build_star_gpu.sh"; fi
 
 PKG="$ROOT/dist/STAR_gpu-${VER}-linux-x86_64-cuda"
 rm -rf "$PKG"

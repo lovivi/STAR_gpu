@@ -31,6 +31,7 @@ done
 CUDA_HOME="${CUDA_HOME:-/usr/local/cuda}"
 if [ ! -d "$CUDA_HOME/bin" ] && [ -d /usr/local/cuda-12.0/bin ]; then CUDA_HOME=/usr/local/cuda-12.0; fi
 ARCH="${ARCH:-sm_89}"
+export ARCH
 export PATH="/usr/lib/wsl/lib:$CUDA_HOME/bin:$ROOT/bin:$PATH"
 export LD_LIBRARY_PATH="/usr/lib/wsl/lib:$CUDA_HOME/lib64:${LD_LIBRARY_PATH:-}"
 cd "$ROOT"
@@ -51,7 +52,12 @@ echo "[1/4] parity_dump=$PARITY_DUMP"
 
 echo "[2/4] Building CUDA backend"
 LIB="$ROOT/build_cuda/libgpubio_cuda_hip_backend.a"
-CUDA_FLAGS="-O3 -std=c++17 -arch=$ARCH -Xcompiler -fPIC -Xptxas -v -DGPUBIO_ENABLE_CUDA=1 -Ibackend/cuda_hip/include -Ibackend/cuda_hip/kernels"
+if [ "$ARCH" = "multi" ]; then
+  GENCODE_ARGS="-gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_89,code=sm_89 -gencode arch=compute_90,code=sm_90 -gencode arch=compute_80,code=compute_80 -gencode arch=compute_90,code=compute_90"
+  CUDA_FLAGS="-O3 -std=c++17 $GENCODE_ARGS -Xcompiler -fPIC -Xptxas -v -DGPUBIO_ENABLE_CUDA=1 -Ibackend/cuda_hip/include -Ibackend/cuda_hip/kernels"
+else
+  CUDA_FLAGS="-O3 -std=c++17 -arch=$ARCH -Xcompiler -fPIC -Xptxas -v -DGPUBIO_ENABLE_CUDA=1 -Ibackend/cuda_hip/include -Ibackend/cuda_hip/kernels"
+fi
 NEED_CUDA=$FORCE_CUDA
 if [ "$NEED_CUDA" -eq 0 ]; then
   if [ ! -f "$LIB" ] || [ ! -f "$ROOT/build_cuda/nvcc.flags" ] || [ "$(cat "$ROOT/build_cuda/nvcc.flags" 2>/dev/null)" != "$CUDA_FLAGS" ]; then

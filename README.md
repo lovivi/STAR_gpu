@@ -10,11 +10,13 @@ It aims for **strict 0-DIFF** output parity with upstream STAR: all 407 upstream
 
 Click a bundle name below to download it directly:
 
-| Bundle (click to download) | Platform / GPU | Runtime requirements |
+| Bundle (click to download) | Supported GPUs / architectures | Runtime requirements |
 | :--- | :--- | :--- |
-| [`STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz) | Linux x86-64, NVIDIA CUDA 12 | NVIDIA driver (CUDA 12 compatible), CPU with AVX2 + FMA. Bundles `libcudart`. |
-| [`STAR_gpu-0.1.6-linux-x86_64-hip-gfx1100.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-linux-x86_64-hip-gfx1100.tar.gz) | Linux x86-64, AMD ROCm HIP (gfx1100) | AMD `amdgpu` kernel driver, CPU with AVX2 + FMA. Bundles ROCm 7.2 userspace libraries (tested on RX 7900 XTX). |
-| [`STAR_gpu-0.1.6-macos-arm64-metal.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-macos-arm64-metal.tar.gz) | macOS Apple Silicon (arm64), Metal | Apple Silicon Mac (tested on M1 Max). Bundles `libomp.dylib`. |
+| [`STAR_gpu-0.1.6-linux-x86_64-cuda-multiarch.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-linux-x86_64-cuda-multiarch.tar.gz) (also at `STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz`) | **NVIDIA multi-arch CUDA 12**: native cubins for `sm_80` (A100), `sm_86` (RTX 3060–3090), `sm_89` (RTX 4060–4090), `sm_90` (H100/H200); embedded PTX also allows newer GPUs (e.g. RTX 50 series) to JIT via the driver. | NVIDIA driver (CUDA 12 compatible), x86-64 CPU with AVX2 + FMA. Bundles `libcudart`. |
+| [`STAR_gpu-0.1.6-linux-x86_64-hip-multiarch.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-linux-x86_64-hip-multiarch.tar.gz) | **AMD multi-arch ROCm HIP**: `gfx1100` (RX 7900 XTX/XT/GRE), `gfx1101` (RX 7800 XT / 7700 XT), `gfx1102`, `gfx1103` (RX 7600 / mobile RDNA3), `gfx1200` (RX 9070 family), `gfx1201` (RX 9060 XT / 9060). | AMD `amdgpu` kernel driver, x86-64 CPU with AVX2 + FMA. Bundles ROCm 7.2 userspace libraries. |
+| [`STAR_gpu-0.1.6-linux-x86_64-hip-gfx1100.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-linux-x86_64-hip-gfx1100.tar.gz) | AMD `gfx1100` **only** (RX 7900 XTX / XT). Do not run directly on non-`gfx1100` cards — use the multi-arch bundle above instead. | Same as above; 7900 XTX benchmarked build. |
+| [`STAR_gpu-0.1.6-macos-arm64-metal.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-macos-arm64-metal.tar.gz) | Apple Silicon (all M1–M4 chips are `arm64`). Note: current prebuilt was linked on macOS 26.5 (`minos=26.5`); for macOS 12–15 Macs build with macOS 12 deployment target (one command below). | Bundles `libomp.dylib`; `SAsparseD=1` dense indexes for GPU. |
+| [`STAR_gpu-0.1.6-source.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-source.tar.gz) | Host source integration bundle (`star_gpu/source` + `metal_host/StarMetalPipeline.cpp`) for self-compilation. | Requires toolchain (see Build from source). |
 
 ### Quick start (no compilation needed)
 
@@ -90,6 +92,19 @@ Notes on benchmark scope and comparability:
 
 ## Build from source
 
+> **Full multi-architecture guide:** see **[BUILDING.md](BUILDING.md)** in this repository for complete source acquisition, GPU-architecture mapping tables, and self-build commands for multi-arch and single-arch NVIDIA CUDA, AMD HIP (all `gfx` targets), and Apple Silicon Metal (including macOS 12.0 deployment target builds).
+
+Quick self-build commands after getting the source integration bundle and cloning this repository:
+
+```bash
+# NVIDIA multi-arch (sm_80, sm_86, sm_89, sm_90 + PTX) — single target: ARCH=sm_89 etc.
+ARCH=multi bash backend/cuda_hip/scripts/build_star_gpu.sh --force-cuda
+
+# Apple Silicon universal Metal bundle with macOS 12.0 deployment target (M1–M4 on macOS 12+):
+# (auto-handles StarMetalPipeline, Metal static library, libomp minos, rpath and codesign)
+bash mac_metal/scripts/build_macos12_bundle.sh
+```
+
 The repository contains the GPU kernels and build scripts (`backend/`, `mac_metal/`), **not** the full STAR 2.7.11b host source tree. To compile, fetch the matching **source integration bundle** from the Release (a patched STAR 2.7.11b tree including `StarMetalPipeline.cpp` and htslib, ~2.1 MB) in addition to cloning this repository:
 
 ```bash
@@ -144,7 +159,7 @@ Prerequisites: ROCm (with `hipcc` and `libamdhip64`, tested with ROCm 7.2), Open
 R="$PWD"
 mkdir -p "$R/build_hip"
 
-# 1. Compile the HIP backend static library
+# 1. Compile the HIP backend static library (multi-arch example: --offload-arch=gfx1100,gfx1101,gfx1102,gfx1103,gfx1200,gfx1201)
 hipcc -x hip -O3 -fPIC -std=c++17 --offload-arch=gfx1100 \
   -D__HIP_PLATFORM_AMD__=1 -DGPUBIO_USE_HIP=1 \
   -I"$R/backend/cuda_hip/include" -I"$R/backend/cuda_hip/kernels" \
