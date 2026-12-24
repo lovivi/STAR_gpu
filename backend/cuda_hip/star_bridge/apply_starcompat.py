@@ -137,6 +137,67 @@ def apply_l3_bulk_chim_parity(src: Path) -> None:
     mp.write_text(t)
 
 
+def apply_cli_fallback_normalization(src: Path) -> None:
+    """Normalize CPU fallback to exact upstream --useMetal No semantics; fix 2-pass and PKO gating."""
+    marker = "// CLI fallback normalization fix"
+    # 1. Parameters.cpp: normalize useMetal="No" when canRun() is false before opening streams/buffers
+    pc = src / "Parameters.cpp"
+    if pc.is_file():
+        t = pc.read_text()
+        if "normalized useMetal=No for exact upstream CPU execution" not in t:
+            if '#include "StarMetalPipeline.h"' not in t:
+                idx = t.index("\n", t.index("#include"))
+                t = t[:idx] + "\n#include \"StarMetalPipeline.h\"" + t[idx:]
+            anchor = "    // openReadFiles depends on twoPass for reading SAM header"
+            norm = (
+                "    // Normalize CPU fallback to exact upstream --useMetal No semantics before opening streams/buffers\n"
+                "    if ((useMetal == \"Yes\" || useMetal == \"yes\" || useMetal == \"1\") && !StarMetalPipeline::canRun(*this)) {\n"
+                "        inOut->logMain << \"[STAR_gpu] GPU path not used for this configuration; normalized useMetal=No for exact upstream CPU execution.\\n\" << flush;\n"
+                "        useMetal = \"No\";\n"
+                "    }\n\n"
+            )
+            assert anchor in t, "openReadsFiles comment anchor missing in Parameters.cpp"
+            t = t.replace(anchor, norm + anchor, 1)
+            pc.write_text(t)
+
+    # 2. StarMetalPipeline.cpp: canRun guards for twoPass and PairedKeepInputOrder
+    mp = src / "StarMetalPipeline.cpp"
+    if mp.is_file():
+        t = mp.read_text()
+        old1 = "    if (P.outFilterBySJoutStage != 0) return false;\n    if (P.outSAMbool && P.outSAMorder == \"PairedKeepInputOrder\" && P.runThreadN > 1) return false;"
+        new1 = "    if (P.outFilterBySJoutStage != 0) return false;\n    if (P.twoPass.yes || P.sjdbInsert.pass1) return false;\n    if (P.outSAMbool && P.outSAMorder == \"PairedKeepInputOrder\") return false;"
+        if old1 in t:
+            t = t.replace(old1, new1, 1)
+        # Ensure twoPass guard exists if PKO was already unconditioned
+        if "P.twoPass.yes || P.sjdbInsert.pass1" not in t:
+            t = t.replace("    if (P.outFilterBySJoutStage != 0) return false;",
+                          "    if (P.outFilterBySJoutStage != 0) return false;\n    if (P.twoPass.yes || P.sjdbInsert.pass1) return false;", 1)
+        if "P.outSAMorder == \"PairedKeepInputOrder\") return false;" not in t:
+            t = t.replace('P.outSAMorder == "PairedKeepInputOrder" && P.runThreadN > 1', 'P.outSAMorder == "PairedKeepInputOrder"')
+        mp.write_text(t)
+
+    # 3. STAR.cpp: PKO fallback reason without thread restriction
+    sp = src / "STAR.cpp"
+    if sp.is_file():
+        t = sp.read_text()
+        t = t.replace('if (P.outSAMbool && P.outSAMorder == "PairedKeepInputOrder" && P.runThreadN > 1)',
+                      'if (P.outSAMbool && P.outSAMorder == "PairedKeepInputOrder")')
+        sp.write_text(t)
+
+    # 4. ReadAlignChunk.cpp: skipChunkInAlloc only when canRun(P) is true (double protection)
+    rc = src / "ReadAlignChunk.cpp"
+    if rc.is_file():
+        t = rc.read_text()
+        if "StarMetalPipeline::canRun(P)" not in t:
+            if '#include "StarMetalPipeline.h"' not in t:
+                t = t.replace('#include "ReadAlignChunk.h"', '#include "ReadAlignChunk.h"\n#include "StarMetalPipeline.h"', 1)
+            old_s = "                                  (P.pGe.gType != 101 && P.pSolo.type == 0 && P.readFilesTypeN == 1 && P.outFilterBySJoutStage == 0);"
+            new_s = "                                  (P.pGe.gType != 101 && P.pSolo.type == 0 && P.readFilesTypeN == 1 && P.outFilterBySJoutStage == 0) &&\n                                  StarMetalPipeline::canRun(P);"
+            assert old_s in t, "skipChunkInAlloc anchor missing"
+            t = t.replace(old_s, new_s, 1)
+            rc.write_text(t)
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: apply_starcompat.py <star_source_dir>", file=sys.stderr)
@@ -144,6 +205,7 @@ def main() -> int:
     src = Path(sys.argv[1])
     apply_host_parity_fixes(src)
     apply_l3_bulk_chim_parity(src)
+    apply_cli_fallback_normalization(src)
 
     # --- 1. GPU on by default; upstream STAR command needs no extra flag ----
     p = src / "parametersDefault"
