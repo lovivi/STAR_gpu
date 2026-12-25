@@ -198,6 +198,127 @@ def apply_cli_fallback_normalization(src: Path) -> None:
             rc.write_text(t)
 
 
+def apply_fast_mode_option(src: Path) -> None:
+    """Add --fast Yes|No option (default No = strict 0-DIFF) with balanced fast_ok==1 mask and skip redundant stitch probe."""
+    # 1. parametersDefault entry
+    pd = src / "parametersDefault"
+    if pd.is_file():
+        t = pd.read_text()
+        if "\nfast " not in t:
+            block = (
+                "fast                            No\n"
+                "    string: GPU fast-path relaxation mode: No (default, strict 0-DIFF with upstream STAR) or Yes (allow multimapper tie / primary-secondary label differences for higher speed).\n\n"
+            )
+            t = t.replace("useMetal                        Yes", block + "useMetal                        Yes", 1)
+            pd.write_text(t)
+
+    # 2. Parameters.h fields
+    ph = src / "Parameters.h"
+    if ph.is_file():
+        t = ph.read_text()
+        if "string fast;" not in t:
+            t = t.replace("        string useMetal;", "        string fast;\n        int fastMask;\n        string useMetal;", 1)
+            ph.write_text(t)
+
+    # 3. Parameters.cpp registration and fastMask parsing
+    pc = src / "Parameters.cpp"
+    if pc.is_file():
+        t = pc.read_text()
+        if '"fast", &fast' not in t:
+            t = t.replace('parArray.push_back(new ParameterInfoScalar <string> (-1, -1, "useMetal", &useMetal));',
+                          'parArray.push_back(new ParameterInfoScalar <string> (-1, -1, "useMetal", &useMetal));\n    parArray.push_back(new ParameterInfoScalar <string> (-1, -1, "fast", &fast));', 1)
+        if "fastMask = 27;" not in t:
+            parse_code = (
+                "    // Parse GPU fast relaxation mode into bitmask (Yes = 27: balanced fast_ok==1/2/5 + merged, novel kept on CPU)\n"
+                "    fastMask = 0;\n"
+                "    if (fast == \"Yes\" || fast == \"yes\") {\n"
+                "        fastMask = 27;\n"
+                "    } else if (fast != \"No\" && fast != \"no\" && fast != \"0\") {\n"
+                "        try { fastMask = std::stoi(fast); } catch (...) { fastMask = 0; }\n"
+                "        if (fastMask < 0 || fastMask > 31) {\n"
+                "            ostringstream errOut;\n"
+                "            errOut << \"EXITING: invalid value for parameter fast: \" << fast << \"\\nSOLUTION: use fast No or fast Yes\\n\";\n"
+                "            exitWithError(errOut.str(), std::cerr, inOut->logMain, EXIT_CODE_PARAMETER, *this);\n"
+                "        }\n"
+                "    }\n\n"
+            )
+            t = t.replace("    twoPass.yes=false;", parse_code + "    twoPass.yes=false;", 1)
+        pc.write_text(t)
+
+    # 4. StarMetalPipeline.cpp gate wiring and redundant stitch probe skip
+    mp = src / "StarMetalPipeline.cpp"
+    if mp.is_file():
+        t = mp.read_text()
+        old1 = "((p_sum->fast_ok == 1U && P.pSolo.type != 0) || ((p_sum->fast_ok == 2U || (p_sum->fast_ok == 4U && novel_score_safe)) && !(P.pCh.segmentMin > 0 && P.pSolo.type == 0)))"
+        new1 = "((p_sum->fast_ok == 1U && (P.pSolo.type != 0 || (P.fastMask & 1) != 0)) || (p_sum->fast_ok == 2U && (P.fastMask & 2) != 0) || (p_sum->fast_ok == 2U && !(P.pCh.segmentMin > 0 && P.pSolo.type == 0)) || ((p_sum->fast_ok == 4U && novel_score_safe) && ((P.fastMask & 4) != 0 || !(P.pCh.segmentMin > 0 && P.pSolo.type == 0))))"
+        if old1 in t:
+            t = t.replace(old1, new1, 1)
+        old2 = "if (!used_fast_contig && gpu_ok && p_sum->fast_ok == 5U && !(P.pCh.segmentMin > 0 && P.pSolo.type == 0) &&"
+        new2 = "if (!used_fast_contig && gpu_ok && p_sum->fast_ok == 5U && ((P.fastMask & 8) != 0 || !(P.pCh.segmentMin > 0 && P.pSolo.type == 0)) &&"
+        if old2 in t:
+            t = t.replace(old2, new2, 1)
+        old3 = "if (gpu_ok && !(P.pCh.segmentMin > 0 && P.pSolo.type == 0) && (m_sum->fast_ok == 1U || m_sum->fast_ok == 2U) &&"
+        new3 = "if (gpu_ok && ((P.fastMask & 16) != 0 || !(P.pCh.segmentMin > 0 && P.pSolo.type == 0)) && (m_sum->fast_ok == 1U || m_sum->fast_ok == 2U) &&"
+        if old3 in t:
+            t = t.replace(old3, new3, 1)
+        old4 = "if (!m_prepopulated && gpu_ok && !(P.pCh.segmentMin > 0 && P.pSolo.type == 0) && m_sum->fast_ok == 5U &&"
+        new4 = "if (!m_prepopulated && gpu_ok && ((P.fastMask & 16) != 0 || !(P.pCh.segmentMin > 0 && P.pSolo.type == 0)) && m_sum->fast_ok == 5U &&"
+        if old4 in t:
+            t = t.replace(old4, new4, 1)
+        # Skip redundant mapOneRead stitch probe in bulk fast mode (source may have been gated with P.fastMask==0 already)
+        t = t.replace("if (tRA->nW == 0 && tRA->Lread >= tRA->P.outFilterMatchNmin && P.fastMask == 0) {",
+                      "if (tRA->nW == 0 && tRA->Lread >= tRA->P.outFilterMatchNmin && (P.fastMask == 0 || P.pSolo.type != 0)) {")
+        t = t.replace("if (tRA->nW == 0 && tRA->Lread >= tRA->P.outFilterMatchNmin) {",
+                      "if (tRA->nW == 0 && tRA->Lread >= tRA->P.outFilterMatchNmin && (P.fastMask == 0 || P.pSolo.type != 0)) {", 1) if 'P.fastMask == 0 || P.pSolo.type != 0' not in t else t
+        mp.write_text(t)
+
+
+def apply_gpu_vram_fallback_guard(src: Path) -> None:
+    """In-pipeline exact host fallback on GPU index/VRAM preallocation failure (avoids deadlocks/crashes on smaller VRAM cards)."""
+    mp = src / "StarMetalPipeline.cpp"
+    if not mp.is_file():
+        return
+    t = mp.read_text()
+    if "force_host_fallback" in t:
+        return
+    old_b = (
+        "    if (!used_prebind && !bindMetalIndexInto(P, mapGen, cpu_sim, local_state)) {\n"
+        "        P.inOut->logMain << \"[Metal] Metal GPU unavailable in current environment; falling back to CPU threads.\\n\" << flush;\n"
+        "        P.iReadAll = 0;\n"
+        "        local_state.cleanup();\n"
+        "        return false;\n"
+        "    }\n"
+        "    auto smp_t_idx = std::chrono::steady_clock::now();\n"
+        "    gpubio::MetalAlignBackend* backend_ptr = local_state.backend.get();"
+    )
+    new_b = (
+        "    bool force_host_fallback = false;\n"
+        "    if (!used_prebind && !bindMetalIndexInto(P, mapGen, cpu_sim, local_state)) {\n"
+        "        P.inOut->logMain << \"[STAR_gpu] GPU index/VRAM preallocation insufficient; switching to in-pipeline exact host CPU alignment (0-DIFF).\\n\" << flush;\n"
+        "        P.iReadAll = 0;\n"
+        "        local_state.cleanup();\n"
+        "        force_host_fallback = true;\n"
+        "    }\n"
+        "    auto smp_t_idx = std::chrono::steady_clock::now();\n"
+        "    gpubio::MetalAlignBackend* backend_ptr = local_state.backend.get();"
+    )
+    if old_b not in t:
+        print("[vram_guard] bind anchor mismatch, skipped");
+        return
+    t = t.replace(old_b, new_b, 1)
+    t = t.replace("slots[s].init(P.readNends, backend_ptr->get_prealloc_slot(s));",
+                  "slots[s].init(P.readNends, force_host_fallback ? nullptr : backend_ptr->get_prealloc_slot(s));", 1)
+    t = t.replace("        if (cpu_sim) {\n            backend_ptr->search_seeds_batch(bview, seed_params, sl.gpu_out, true);",
+                  "        if (force_host_fallback) {\n            sl.gpu_out.used_metal_gpu = false;\n        } else if (cpu_sim) {\n            backend_ptr->search_seeds_batch(bview, seed_params, sl.gpu_out, true);", 1)
+    t = t.replace("gpubio::Status st = cpu_sim ? gpubio::Status::Ok : backend_ptr->wait_async_slot(cur, sl.gpu_out);",
+                  "gpubio::Status st = (cpu_sim || force_host_fallback) ? gpubio::Status::Ok : backend_ptr->wait_async_slot(cur, sl.gpu_out);", 1)
+    t = t.replace("bool gpu_ok = cpu_sim ? true : (st == gpubio::Status::Ok && sl.gpu_out.used_metal_gpu);",
+                  "bool gpu_ok = force_host_fallback ? false : (cpu_sim ? true : (st == gpubio::Status::Ok && sl.gpu_out.used_metal_gpu));", 1)
+    t = t.replace("        g_prebound = std::move(local_state);",
+                  "    if (!force_host_fallback)\n        g_prebound = std::move(local_state);", 1)
+    mp.write_text(t)
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: apply_starcompat.py <star_source_dir>", file=sys.stderr)
@@ -206,6 +327,8 @@ def main() -> int:
     apply_host_parity_fixes(src)
     apply_l3_bulk_chim_parity(src)
     apply_cli_fallback_normalization(src)
+    apply_fast_mode_option(src)
+    apply_gpu_vram_fallback_guard(src)
 
     # --- 1. GPU on by default; upstream STAR command needs no extra flag ----
     p = src / "parametersDefault"

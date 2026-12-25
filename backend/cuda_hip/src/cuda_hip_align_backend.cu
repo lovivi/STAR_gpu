@@ -558,7 +558,7 @@ Status CudaHipAlignBackend::load_index(const HostIndexBuffers& index) {
         ? std::min(impl_->cfg.vram_budget_bytes, free_vram)
         : free_vram;
 
-    const size_t kWorkspaceReserve = (effective_budget > (1024ULL << 20)) ? (512ULL << 20) : (effective_budget / 6);
+    const size_t kWorkspaceReserve = (effective_budget > (2ULL << 30)) ? std::max<size_t>(2ULL << 30, effective_budget / 8) : (effective_budget / 4);
     size_t fixed_idx_bytes = g1_alloc + sai_alloc + sai_start_bytes + sjdb_bytes;
 
     ExecTier chosen = impl_->cfg.tier;
@@ -743,10 +743,12 @@ Status CudaHipAlignBackend::load_index(const HostIndexBuffers& index) {
     auto t_dma1 = std::chrono::steady_clock::now();
     // Strike 160A: Pre-warm all 4 async slot streams/events/device buffers during background load_index
     // to eliminate the ~450ms lazy allocation bubble on Batches 0..3 inside loopTotal!
+    if (std::getenv("GPUBIO_TEST_FORCE_OOM")) { (void)gpuGetLastError(); return Status::DeviceError; }
     for (uint32_t s = 0; s < kAsyncSlots; ++s) {
-        if (impl_->slots[s].init() == Status::Ok) {
-            (void)impl_->slots[s].ensure_capacity(16ULL << 20, 65536U, 80ULL << 20,
-                                                  false, false, false, impl_->cfg.compact_d2h_pieces);
+        if (impl_->slots[s].init() != Status::Ok) { (void)gpuGetLastError(); return Status::DeviceError; }
+        if (impl_->slots[s].ensure_capacity(64ULL << 20, 65536U, 80ULL << 20,
+                                            true, true, true, impl_->cfg.compact_d2h_pieces) != Status::Ok) {
+            (void)gpuGetLastError(); return Status::DeviceError;
         }
     }
     auto t1 = std::chrono::steady_clock::now();
@@ -1122,7 +1124,7 @@ Status CudaHipAlignBackend::submit_seeds_batch_async(uint32_t slot_id,
 
     AsyncSlotState& sl = impl_->slots[slot_id];
     Status st = sl.init();
-    if (st != Status::Ok) return st;
+    if (st != Status::Ok) { sl.in_flight = false; (void)gpuGetLastError(); return st; }
 
     const size_t pieces_bytes = size_t(batch.num_reads) * size_t(params.max_seeds_per_read) * sizeof(ops::SeedPiece);
     const size_t sum_bytes    = size_t(batch.num_reads) * sizeof(ops::ReadSeedSummary);
@@ -1145,7 +1147,7 @@ Status CudaHipAlignBackend::submit_seeds_batch_async(uint32_t slot_id,
 
     st = sl.ensure_capacity(batch.seq_flat_bytes, batch.num_reads, pieces_bytes,
                             !batch.host_pinned, !out.host_pinned, do_int_perm, do_compact_d2h);
-    if (st != Status::Ok) return st;
+    if (st != Status::Ok) { sl.in_flight = false; (void)gpuGetLastError(); return st; }
 
     sl.active_sort_ms = 0.0;
     const uint8_t*  src_seq     = batch.seq_flat;
@@ -1289,7 +1291,7 @@ Status CudaHipAlignBackend::submit_seeds_batch_async(uint32_t slot_id,
 Status CudaHipAlignBackend::wait_async_slot(uint32_t slot_id, SeedBatchOutput& out) {
     if (slot_id >= kAsyncSlots) return Status::InvalidArgument;
     AsyncSlotState& sl = impl_->slots[slot_id];
-    if (!sl.in_flight) return Status::Ok;
+    if (!sl.in_flight) return Status::FallbackToCpu;
 
     GPUBIO_GPU_CHECK(gpuEventSynchronize(sl.ev_d2h_done));
 
