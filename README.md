@@ -12,18 +12,17 @@ Click a bundle name below to download it directly:
 
 | Bundle (click to download) | Supported GPUs / architectures | Runtime requirements |
 | :--- | :--- | :--- |
-| [`STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz) | **NVIDIA multi-arch CUDA 12**: native cubins for `sm_80` (A100), `sm_86` (RTX 3060–3090), `sm_89` (RTX 4060–4090), `sm_90` (H100/H200); embedded PTX also allows newer GPUs (e.g. RTX 50 series) to JIT via the driver. | NVIDIA driver (CUDA 12 compatible), x86-64 CPU with AVX2 + FMA. Bundles `libcudart`. |
-| [`STAR_gpu-0.1.6-linux-x86_64-hip-multiarch.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-linux-x86_64-hip-multiarch.tar.gz) | **AMD multi-arch ROCm HIP** (single fat binary covering all supported AMD cards): `gfx1100` (RX 7900 XTX/XT/GRE), `gfx1101` (RX 7800 XT / 7700 XT), `gfx1102`, `gfx1103` (RX 7600 / mobile RDNA3), `gfx1200` (RX 9070 family), `gfx1201` (RX 9060 XT / 9060). | AMD `amdgpu` kernel driver, x86-64 CPU with AVX2 + FMA. Bundles ROCm 7.2 userspace libraries. |
+| [`STAR_gpu-0.1.6-linux-x86_64.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-linux-x86_64.tar.gz) | **Unified Linux package (NVIDIA + AMD in one bundle)** — auto-selects the right engine at startup: NVIDIA multi-arch CUDA 12 (`sm_80`, `sm_86`, `sm_89`, `sm_90` + PTX) **or** AMD 6-ISA HIP fat binary (`gfx1100`, `gfx1101`, `gfx1102`, `gfx1103`, `gfx1200`, `gfx1201` covering RX 7900 XTX, 7800 XT, 9070, 9060 XT). Manual override via `STAR_GPU_BACKEND=cuda` or `hip`. | NVIDIA driver (CUDA 12 compatible) **or** AMD `amdgpu` kernel driver; x86-64 CPU with AVX2 + FMA. Runtime libraries bundled for both. |
 | [`STAR_gpu-0.1.6-macos-arm64-metal.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-macos-arm64-metal.tar.gz) | **macOS Apple Silicon universal (`arm64`, Metal)**: works on all M1 / M2 / M3 / M4 Macs running **macOS 12.0+** (`minos=12.0`, deployment target rebuilt). | Bundles `minos=12.0` `libomp.dylib` (rpath configured). Metal GPU mode supports `SAsparseD=1` dense indexes. |
 | [`STAR_gpu-0.1.6-source.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-source.tar.gz) | Host source integration bundle (`star_gpu/source` + `metal_host/StarMetalPipeline.cpp`) for self-compilation. | Requires toolchain (see Build from source). |
 
 ### Quick start (no compilation needed)
 
 ```bash
-# Linux CUDA example (for HIP or macOS, download the corresponding bundle above)
-curl -LO https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz
-tar -xzf STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz
-export PATH="$PWD/STAR_gpu-0.1.6-linux-x86_64-cuda/bin:$PATH"
+# Linux (NVIDIA or AMD, one bundle): auto-selects CUDA or HIP engine automatically
+curl -LO https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-linux-x86_64.tar.gz
+tar -xzf STAR_gpu-0.1.6-linux-x86_64.tar.gz
+export PATH="$PWD/STAR_gpu-0.1.6-linux-x86_64/bin:$PATH"
 
 STAR --version    # -> 2.7.11b (STAR_gpu)
 ```
