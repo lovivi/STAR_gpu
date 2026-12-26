@@ -249,6 +249,10 @@ def apply_fast_mode_option(src: Path) -> None:
     mp = src / "StarMetalPipeline.cpp"
     if mp.is_file():
         t = mp.read_text()
+        import re as _re_inc
+        _hpp = src.resolve().parent.parent / "backend/cuda_hip/star_bridge/metal_align_backend.hpp"
+        if _hpp.is_file():
+            t = _re_inc.sub(r'#include\s+"[^"]*metal_align_backend\.hpp"', '#include "' + str(_hpp) + '"', t)
         old1 = "((p_sum->fast_ok == 1U && P.pSolo.type != 0) || ((p_sum->fast_ok == 2U || (p_sum->fast_ok == 4U && novel_score_safe)) && !(P.pCh.segmentMin > 0 && P.pSolo.type == 0)))"
         new1 = "((p_sum->fast_ok == 1U && (P.pSolo.type != 0 || (P.fastMask & 1) != 0)) || (p_sum->fast_ok == 2U && (P.fastMask & 2) != 0) || (p_sum->fast_ok == 2U && !(P.pCh.segmentMin > 0 && P.pSolo.type == 0)) || ((p_sum->fast_ok == 4U && novel_score_safe) && ((P.fastMask & 4) != 0 || !(P.pCh.segmentMin > 0 && P.pSolo.type == 0))))"
         if old1 in t:

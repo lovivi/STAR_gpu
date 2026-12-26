@@ -48,6 +48,7 @@ GPU acceleration is enabled by default. Two extra options are available:
 | :--- | :--- | :--- |
 | `--useMetal Yes\|No` | `Yes` | `Yes` enables GPU acceleration; `No` forces the upstream CPU code path. |
 | `--gpuDevice N` | `-1` | `-1` = automatic (honors `CUDA_VISIBLE_DEVICES` / `HIP_VISIBLE_DEVICES`, or device 0). `N >= 0` selects GPU `N` before warmup. Invalid/unavailable indices exit cleanly with code 102. |
+| `--fast Yes\|No` | `No` | Linux CUDA/HIP only. `No` (default) keeps strict 0-DIFF with upstream STAR. `Yes` enables balanced GPU fast-path direct emission (`fast_ok=1/2/5` + merged pairs) and skips a redundant zero-window CPU re-stitch probe, allowing small multimapper tie / `0x100` primary-secondary label differences. Advanced users can pass an integer mask `0..31` (bits: 1=contig, 2=sjdb, 4=novel, 8=multi-window, 16=merged). |
 
 ### Automatic CPU fallback and diagnostics
 
@@ -56,7 +57,7 @@ GPU acceleration is enabled by default. Two extra options are available:
 | No usable GPU / driver not initialized / invalid `*_VISIBLE_DEVICES` | Logs a warning and runs the exact CPU path. |
 | CPU lacks AVX2/FMA | Clear fatal error (exit code 102) instead of an illegal-instruction crash. |
 | Unsupported GPU options (`--var`, `--wasp`, 2-pass pass 1, SuperTranscriptome, `--outFilterBySJout`, `--outSAMorder PairedKeepInputOrder`, CellRanger4, BAM input, non-10x STARsolo) | Logs `GPU path not used: <reason>` and runs upstream CPU STAR. |
-| Insufficient GPU VRAM | Automatically steps down through Full-Resident, Hybrid-Paged SA, and Zero-Copy Mapped SA memory tiers. |
+| Insufficient GPU VRAM | Automatically steps down through Full-Resident, Hybrid-Paged SA, and Zero-Copy Mapped SA memory tiers. If index/slot VRAM preallocation still fails, switches cleanly inside the pipeline to exact host CPU alignment (`mapOneRead`, strict 0-DIFF) instead of deadlocking or crashing. |
 | Reads whose alignment cannot be proven exact on GPU | Falls back per read to exact CPU stitching and multimapper selection. |
 
 ## Benchmarks
@@ -89,6 +90,8 @@ Notes on benchmark scope and comparability:
 - `ᵇ` Measured with the GRCh38 GENCODE v47 `SAsparseD=1` index; the HIP cell for this row used `SAsparseD=2`.
 - `ᶜ` Measured on an Intel i5-14600K host with a matching same-host CPU baseline (no ratio shown here).
 - `Metal` scope: bulk RNA-seq and STARsolo (`CB_UMI_Simple` with separate barcode read) on dense `SAsparseD=1` genome indexes. Sparse-SA indexes (`SAsparseD>=2`) automatically use the exact CPU path on Metal.
+- `--fast` mode (Linux CUDA/HIP only, opt-in): default benchmarks above use `--fast No` (strict 0-DIFF). With `--fast Yes`, on a 10M-pair human clinical load (M72) and 16 threads, a local RTX 4090 D measured **4.18×** speedup on `BAM Sorted + GeneCounts` (0 coordinate differences vs upstream CPU) and **4.99×** on a heavy chimeric + `peOverlap` load (**~2 ppm** alignment coordinate differences, 13 genes differing by 64 total gene-count reads). Note: `--fast` is not currently supported on macOS Metal builds.
+- 16 GB GPU memory-tier note (HIP): human `SAsparseD=2` (~18 GB total) exceeds 16 GB VRAM and falls into Hybrid SA paging (PCIe bound). Using a sparser index such as `--genomeSAsparseD 3` (~12.5 GB total) fits entirely in 16 GB FullResident VRAM: on RX 9060 XT (`gfx1200`, 8–16 threads) with `--fast No` we measured **2.70–2.78×** speedup with strict 0-DIFF (on `SAsparseD=3`, CPU and GPU run the identical index). For the strictest sensitivity parity with default STAR, keep `SAsparseD=1` (or compare only CPU and GPU on the same index).
 
 ## Build from source
 

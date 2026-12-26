@@ -152,6 +152,12 @@ make -j"$(nproc)" \
 
 The resulting binary needs the host AMD kernel driver (`/dev/kfd`) and ROCm userspace libraries (`libamdhip64`, `libhsa-runtime64`, etc.). It runs on any target ISA included in the fat binary.
 
+Note on pre-generated sources: if `parametersDefault.xxd` is not yet present, `make` generates it with `xxd -i parametersDefault`. The `StarMetalPipeline.cpp` header include is normalized to an absolute path by `apply_starcompat.py` when rebuilding through `build_star_gpu.sh`.
+
+### 2B. `--fast` option availability
+
+`--fast` (`Yes`/`No`, default `No`) is built into **Linux CUDA and Linux HIP** binaries from this repository and the latest Release source bundle. Default (`No`) preserves strict 0-DIFF with upstream STAR 2.7.11b; `Yes` allows multimapper tie / primary-secondary label differences for additional speed on fast-path eligible reads (measured ~4.2× on human L2 and ~5.0× on heavy chimeric L3 on RTX 4090 D, with 0 coordinate differences on L2 and ~2 ppm on L3). macOS Metal prebuilt bundles currently do not expose `--fast`.
+
 ---
 
 ## 3. Apple Silicon (ARM Mac) — Metal builds
