@@ -152,7 +152,7 @@ make -j"$(nproc)" \
 
 The resulting binary needs the host AMD kernel driver (`/dev/kfd`) and ROCm userspace libraries (`libamdhip64`, `libhsa-runtime64`, etc.). It runs on any target ISA included in the fat binary.
 
-Note on pre-generated sources: if `parametersDefault.xxd` is not yet present, `make` generates it with `xxd -i parametersDefault`. The `StarMetalPipeline.cpp` header include is normalized to an absolute path by `apply_starcompat.py` when rebuilding through `build_star_gpu.sh`.
+Note on pre-generated sources: if `parametersDefault.xxd` is not yet present, `make` generates it with `xxd -i parametersDefault`. In the distributed source bundle `StarMetalPipeline.cpp` includes the bridge header via a repo-relative path (`../../backend/cuda_hip/star_bridge/metal_align_backend.hpp`), so it compiles in place without extra `-I` flags.
 
 ### 2B. `--fast` option availability
 

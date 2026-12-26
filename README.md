@@ -2,7 +2,7 @@
 
 **STAR_gpu** is a drop-in GPU-accelerated build of **STAR 2.7.11b** for RNA-seq and STARsolo alignment, supporting **NVIDIA CUDA**, **AMD ROCm HIP**, and **Apple Silicon Metal**.
 
-It aims for **strict 0-DIFF** output parity with upstream STAR: all 407 upstream parameters keep their original names, defaults, and semantics. GPU acceleration runs automatically without extra flags; whenever a read or option cannot be proven exact on GPU, STAR_gpu falls back to the exact upstream CPU path.
+It aims for **strict 0-DIFF** output parity with upstream STAR by default: all 407 upstream parameters keep their original names, defaults, and semantics. GPU acceleration runs automatically without extra flags; whenever a read or option cannot be proven exact on GPU, STAR_gpu falls back to the exact upstream CPU path. An optional `--fast Yes` mode (Linux CUDA/HIP only) trades tiny multimapper tie / label differences for extra speed.
 
 ## Download (prebuilt binaries)
 
@@ -27,7 +27,7 @@ export PATH="$PWD/STAR_gpu-0.1.6-linux-x86_64/bin:$PATH"
 STAR --version    # -> 2.7.11b (STAR_gpu)
 ```
 
-Every bundle contains `bin/STAR_gpu`, a `bin/STAR -> STAR_gpu` symlink, runtime libraries in `lib/`, `README.txt`, and `SHA256SUMS`. On Linux, verify integrity with `(cd STAR_gpu-0.1.6-* && sha256sum -c SHA256SUMS)`. No CUDA Toolkit, ROCm userspace install, Python, or htslib install is required at runtime.
+Each prebuilt bundle contains `bin/STAR_gpu`, a `bin/STAR -> STAR_gpu` symlink, bundled runtime libraries (`cuda/lib/` and `hip/lib/` in the unified Linux bundle; `lib/` in the macOS bundle), `README.txt`, and `SHA256SUMS`. Verify integrity after unpacking with `(cd STAR_gpu-0.1.6-* && sha256sum -c SHA256SUMS)`. No CUDA Toolkit, ROCm userspace install, Python, or htslib install is required at runtime.
 
 ## Usage
 
@@ -40,7 +40,7 @@ STAR --runThreadN 16 \
   --outSAMtype BAM SortedByCoordinate --quantMode GeneCounts
 ```
 
-GPU acceleration is enabled by default. Two extra options are available:
+GPU acceleration is enabled by default. Three extra options are available:
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
@@ -95,33 +95,30 @@ Notes on benchmark scope and comparability:
 
 > **Full multi-architecture guide:** see **[BUILDING.md](BUILDING.md)** in this repository for complete source acquisition, GPU-architecture mapping tables, and self-build commands for multi-arch and single-arch NVIDIA CUDA, AMD HIP (all `gfx` targets), and Apple Silicon Metal (including macOS 12.0 deployment target builds).
 
-Quick self-build commands after getting the source integration bundle and cloning this repository:
-
-```bash
-# NVIDIA multi-arch (sm_80, sm_86, sm_89, sm_90 + PTX) — single target: ARCH=sm_89 etc.
-ARCH=multi bash backend/cuda_hip/scripts/build_star_gpu.sh --force-cuda
-
-# Apple Silicon universal Metal bundle with macOS 12.0 deployment target (M1–M4 on macOS 12+):
-# (auto-handles StarMetalPipeline, Metal static library, libomp minos, rpath and codesign)
-bash mac_metal/scripts/build_macos12_bundle.sh
-```
-
-The repository contains the GPU kernels and build scripts (`backend/`, `mac_metal/`), **not** the full STAR 2.7.11b host source tree. To compile, fetch the matching **source integration bundle** from the Release (a patched STAR 2.7.11b tree including `StarMetalPipeline.cpp` and htslib, ~2.1 MB) in addition to cloning this repository:
+The repository contains the GPU kernels and build scripts (`backend/`, `mac_metal/`), **not** the full STAR 2.7.11b host source tree. To compile, first clone this repository and unpack the **source integration bundle** into it (it provides `./star_gpu/source` for CUDA/HIP and `./metal_host/StarMetalPipeline.cpp` for macOS):
 
 ```bash
 # 1. Clone this repository (kernels, scripts, patches)
 git clone https://github.com/lovivi/STAR_gpu.git
 cd STAR_gpu
 
-# 2. Download and unpack the matching STAR host source tree
-curl -LO https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-source.tar.gz
+# 2. Download and unpack the STAR 2.7.11b host source bundle into the repo
+curl -fLO https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-source.tar.gz
 tar -xzf STAR_gpu-0.1.6-source.tar.gz
-# This creates ./star_gpu/source (CUDA/HIP host source) and ./metal_host/StarMetalPipeline.cpp (macOS host source)
+# Creates ./star_gpu/source (CUDA/HIP host source) and ./metal_host/StarMetalPipeline.cpp (macOS host source)
+```
+
+After completing steps 1–2 above, you can use the scripted builds:
+
+```bash
+# NVIDIA multi-arch CUDA (sm_80, sm_86, sm_89, sm_90 + PTX; single target: ARCH=sm_89 etc.)
+ARCH=multi bash backend/cuda_hip/scripts/build_star_gpu.sh --force-cuda
+# Produces ./STAR_gpu (with STAR -> STAR_gpu symlink). For AMD HIP or macOS scripted builds, see BUILDING.md.
 ```
 
 ### Linux — NVIDIA CUDA
 
-Prerequisites: `g++` with OpenMP, `make`, `python3`, `zlib` development headers (`zlib1g-dev`), and the **CUDA 12 Toolkit** (`nvcc`). All CPU code targets portable AVX2+FMA (no AVX-512 requirement).
+Prerequisites: `g++` with OpenMP, `make`, `python3`, `zlib` development headers (`zlib1g-dev`), `xxd` (`apt install xxd` or `vim-common`), and the **CUDA 12 Toolkit** (`nvcc`). All CPU code targets portable AVX2+FMA (no AVX-512 requirement).
 
 ```bash
 R="$PWD"
@@ -154,7 +151,7 @@ Alternatively, the scripted build `bash backend/cuda_hip/scripts/build_star_gpu.
 
 ### Linux — AMD ROCm HIP (example: gfx1100)
 
-Prerequisites: ROCm (with `hipcc` and `libamdhip64`, tested with ROCm 7.2), OpenMP, and zlib headers.
+Prerequisites: ROCm (with `hipcc` and `libamdhip64`, tested with ROCm 7.2), OpenMP, zlib development headers, and `xxd` (`apt install xxd` or `vim-common`). On a fresh unpack of `source.tar.gz` the `make` command generates `parametersDefault.xxd` automatically via `xxd`; if rebuilding over an existing tree, run `rm -f STAR *.o` and `make -C htslib lib-static` first.
 
 ```bash
 R="$PWD"
@@ -216,7 +213,7 @@ To run without installing Homebrew libomp separately, place `libomp.dylib` next 
 
 ## Validation summary
 
-- **Upstream CLI compatibility**: all 407 upstream STAR 2.7.11b parameters preserved; `useMetal` (default `Yes`) and `gpuDevice` (default `-1`) added. 19-case CLI parameter matrix passes 0-DIFF.
+- **Upstream CLI compatibility**: all 407 upstream STAR 2.7.11b parameters preserved with original defaults; optional extensions `useMetal` (default `Yes`), `gpuDevice` (default `-1`), and Linux-only `fast` (default `No` = strict 0-DIFF) added. 19-case CLI parameter matrix passes 0-DIFF.
 - **Strict 0-DIFF on CUDA and HIP**: verified on `SJ.out.tab`, `ReadsPerGene.out.tab`, `Chimeric.out.junction` (single-thread / non-tie cases), `Log.final.out` statistics, `Solo.out` matrices, and BAM records; 19-case parameter matrix and multi-species benchmarks pass.
 - **Mac `mac_metal` port**: 8 public datasets across yeast, TAIR10, mouse, and human (HCC1395 391k / 2.17M, SRR628584 / 582 / 589) — 209,259,008 BAM records, 100% L1 + L2 0-DIFF.
 - **Large-scale regression**: full GEM-X (746,942,959 reads) and full STARsolo 3B (300,706,166 reads) match CPU STAR output.
