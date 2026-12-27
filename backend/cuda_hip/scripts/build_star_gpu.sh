@@ -3,7 +3,7 @@
 #
 # All source modifications live in backend/cuda_hip/; star_gpu/source/*.cpp are regenerated
 # from their *.orig/*.orig_* snapshots by the patchers below (never edit star_gpu/source by hand).
-# Mirrors the flags of backend/cuda_hip/scripts/lan_rebuild_and_test.sh (CUDA 12.0, zlib-ng if built).
+# Self-contained CUDA build from generated star_gpu/source (CUDA 12.0).
 #
 # Usage:
 #   build_star_gpu.sh [--force-cuda] [--parity-dump] [--output <binary-name>]
