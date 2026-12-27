@@ -36,7 +36,6 @@ hipcc -x hip -O3 -fPIC -std=c++17 --offload-arch=gfx1100 \
 ar rcs build_hip/libgpubio_hip_backend.a build_hip/cuda_hip_align_backend.o
 
 cd star_gpu/source
-sed -i 's|/path/to/STAR_gpu/backend/cuda_hip|'"$PWD"'/../../backend/cuda_hip|g' StarMetalPipeline.cpp
 rm -f StarMetalPipeline.o STAR
 make -j"$(nproc)" \
   CXXFLAGSextra="-O3 -march=native -I$OLDPWD/include -I$OLDPWD/star_bridge -std=c++17" \
@@ -50,7 +49,7 @@ cp STAR ../../STAR_gpu
 - GPU is on by default (`--useMetal Yes`); pass `--useMetal No` for pure CPU.
 - Select a GPU with `--gpuDevice N` or `CUDA_VISIBLE_DEVICES` / `HIP_VISIBLE_DEVICES`.
 - Optional memory-tier override for testing: `GPUBIO_CUDA_TIER=full|hybrid50|hybrid25|mapped`.
-- All 407 upstream STAR 2.7.11b parameters are preserved; `useMetal` and `gpuDevice` are the only additive parameters (409 total).
+- All 407 upstream STAR 2.7.11b parameters are preserved; additive parameters are `useMetal` (default `Yes`), `gpuDevice` (default `-1`), and Linux-only `fast` (default `No` = strict 0-DIFF).
 
 ## Reports
 
@@ -59,4 +58,4 @@ cp STAR ../../STAR_gpu
 
 ## License
 
-`MITNC-1.0` (`LicenseRef-MITNC-1.0`) — see [../LICENSE](../LICENSE) and [../LICENSES/](../LICENSES/) for upstream STAR and htslib MIT notices.
+`MITNC-1.0` (`LicenseRef-MITNC-1.0`) — see [../../LICENSE](../../LICENSE) and [../../LICENSES/](../../LICENSES/) for upstream STAR and htslib MIT notices.
