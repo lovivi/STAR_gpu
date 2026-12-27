@@ -18,3 +18,19 @@ backend/cuda_hip/.vps_bridge_*/
 *.a
 third_party/STAR
 data/
+
+# Internal development notes / paper drafts (kept locally, not published)
+/backend/cuda_hip/PHASE2_30X_ARCHITECTURE_DESIGN.md
+/backend/cuda_hip/VERIFICATION_REPORT_CUDA_HIP.md
+/backend/cuda_hip/docs/HIP_MAPPING_EXPERIMENTS_20261218.md
+/backend/cuda_hip/docs/OPT_QUEUE_20261219.md
+/backend/cuda_hip/docs/PAPER_EXPERIMENT_PLAN.md
+/backend/cuda_hip/docs/PRJNA182344_CROSS_PLATFORM_MEMO.md
+/backend/cuda_hip/docs/STARSOLO_GPU_BRINGUP.md
+/backend/cuda_hip/docs/V014_STAR_COMPAT.md
+/backend/cuda_hip/docs/paper_figures/
+/mac_metal/BENCHMARK_REPORT_2026-12-17.md
+/mac_metal/DETAILED_MULTI_BRANCH_OPT_PLAN.md
+/mac_metal/FEASIBILITY_AND_DEV_PLAN.md
+/mac_metal/ROOFLINE_AND_BGZF_ANALYSIS.md
+/mac_metal/VERIFICATION_REPORT.md

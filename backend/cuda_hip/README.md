@@ -1,6 +1,6 @@
 # STAR_gpu backend (CUDA / AMD ROCm HIP)
 
-Backend source, STAR 2.7.11b integration patchers, build scripts, and validation reports for [`STAR_gpu`](../../README.md).
+Backend source, STAR 2.7.11b integration patchers, and build scripts for [`STAR_gpu`](../../README.md).
 
 ## Architecture
 
@@ -8,13 +8,13 @@ Backend source, STAR 2.7.11b integration patchers, build scripts, and validation
 - **`include/star_mmp_ops_gpu.cuh`**: device/host seed operators and exact Tier-2/3 certifiers (contig, SJDB, novel-splice, multimap).
 - **`kernels/star_mmp_kernels.cuh`**: 12-mer coalesced seed search, merged-read search, warp certifiers, and compact D2H kernels.
 - **`src/cuda_hip_align_backend.cu`**: 4-slot pinned async pipeline, contiguous VRAM index slab, and adaptive memory tiers:
-  - **Tier 1 `FullResident`**: `G + SAi + SA + 512 MiB workspace <= free VRAM`
+  - **Tier 1 `FullResident`**: `G + SAi + SA + >=2 GiB workspace <= free VRAM`
   - **Tier 2A `HybridPagedSA`**: `G + SAi + prefix(SA)` in VRAM, remaining SA in pinned host memory
   - **Tier 2B `ZeroCopyMappedSA`**: `G + SAi` in VRAM, 100% SA in pinned host memory
 - **`star_bridge/`**: idempotent source patchers applied to `star_gpu/source/*.orig*` snapshots:
   - `apply_p2_e2e_opts.py` / `apply_stitch_opts.py`: zero-bubble pipeline, native parallel `.gz` reader, AVX2/BAMsort/GeneCounts host optimizations, and exact CPU fallback guards.
   - `apply_x86_avx2_seqfuns.py`, `apply_solo_perf.py`, `apply_solo_diag.py`
-  - `apply_starcompat.py`: STAR CLI compatibility (`useMetal` default `Yes`, `--gpuDevice` pre-warmup GPU selection, `--help`/`--version` branding, upstream BAM-sort defaults, AVX2 preflight, and CPU-fallback diagnostics).
+  - `apply_starcompat.py`: STAR CLI compatibility (`useMetal` default `Yes`, `--gpuDevice` pre-warmup GPU selection, `--help`/`--version` branding, upstream BAM-sort defaults, AVX2 preflight, optional `--fast` mode, and CPU-fallback diagnostics).
 
 ## Build
 
@@ -56,8 +56,6 @@ cp STAR ../../STAR_gpu
 
 - [Mac port & 8-dataset 0-DIFF report](docs/MAC_PORT_20261221.md)
 - [AMD HIP RX 7900 XTX verification](docs/AMD_HIP_V015_20261221.md)
-- [v0.1.4 CLI compatibility audit](docs/V014_STAR_COMPAT.md)
-- [Backend verification report](VERIFICATION_REPORT_CUDA_HIP.md)
 
 ## License
 
