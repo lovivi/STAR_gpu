@@ -1,61 +1,41 @@
-# STAR_gpu backend (CUDA / AMD ROCm HIP)
+# STAR_gpu backend (CUDA and HIP)
 
-Backend source, STAR 2.7.11b integration patchers, and build scripts for [`STAR_gpu`](../../README.md).
+CUDA/AMD HIP GPU kernels and STAR 2.7.11b integration code for [STAR_gpu](../../README.md).
 
-## Architecture
+## Layout
 
-- **`include/cuda_hip_compat.cuh`**: unified CUDA / HIP portability layer (`GPUBIO_USE_HIP=ON` for AMD).
-- **`include/star_mmp_ops_gpu.cuh`**: device/host seed operators and exact Tier-2/3 certifiers (contig, SJDB, novel-splice, multimap).
-- **`kernels/star_mmp_kernels.cuh`**: 12-mer coalesced seed search, merged-read search, warp certifiers, and compact D2H kernels.
-- **`src/cuda_hip_align_backend.cu`**: 4-slot pinned async pipeline, contiguous VRAM index slab, and adaptive memory tiers:
-  - **Tier 1 `FullResident`**: `G + SAi + SA + >=2 GiB workspace <= free VRAM`
-  - **Tier 2A `HybridPagedSA`**: `G + SAi + prefix(SA)` in VRAM, remaining SA in pinned host memory
-  - **Tier 2B `ZeroCopyMappedSA`**: `G + SAi` in VRAM, 100% SA in pinned host memory
-- **`star_bridge/`**: idempotent source patchers applied to `star_gpu/source/*.orig*` snapshots:
-  - `apply_p2_e2e_opts.py` / `apply_stitch_opts.py`: zero-bubble pipeline, native parallel `.gz` reader, AVX2/BAMsort/GeneCounts host optimizations, and exact CPU fallback guards.
-  - `apply_x86_avx2_seqfuns.py`, `apply_solo_perf.py`, `apply_solo_diag.py`
-  - `apply_starcompat.py`: STAR CLI compatibility (`useMetal` default `Yes`, `--gpuDevice` pre-warmup GPU selection, `--help`/`--version` branding, upstream BAM-sort defaults, AVX2 preflight, optional `--fast` mode, and CPU-fallback diagnostics).
+- `include/cuda_hip_compat.cuh`: thin portability macros mapping CUDA APIs to HIP (or the reverse).
+- `include/star_mmp_ops_gpu.cuh`: seed-search operators, `SeedPiece`/`ReadSeedSummary` layouts, and exact seed certifiers.
+- `kernels/star_mmp_kernels.cuh`: seed search kernels, merged-pair search, and certification kernels.
+- `src/cuda_hip_align_backend.cu`: async slot pipeline, VRAM index loading, and memory tiers:
+  - `FullResident`: whole index in VRAM (`G + SAi + SA` plus at least 2 GiB workspace reserve fits in free VRAM).
+  - `HybridPagedSA`: part of SA in VRAM and the rest in pinned host memory.
+  - `ZeroCopyMappedSA`: SA read from pinned host memory.
+- `star_bridge/apply_*.py`: idempotent patchers that generate `star_gpu/source` from upstream STAR 2.7.11b (`*.orig` snapshots). `apply_starcompat.py` adds CLI options (`useMetal`, `gpuDevice`, `fast`) and the exact CPU fallback guards.
 
 ## Build
 
-### NVIDIA CUDA
+From a repository root that already has `star_gpu/source` unpacked (see `BUILDING.md`):
 
 ```bash
-bash backend/cuda_hip/scripts/build_star_gpu.sh                 # -> ./STAR_gpu, STAR -> STAR_gpu
-bash backend/cuda_hip/scripts/package_star_gpu.sh               # -> dist/STAR_gpu-0.1.6-linux-x86_64-cuda.tar.gz
+# CUDA (honors CUDA_HOME and ARCH, default ARCH=sm_89; use ARCH=multi for multi-arch)
+ARCH=multi bash backend/cuda_hip/scripts/build_star_gpu.sh --force-cuda
 ```
 
-### AMD ROCm / HIP (example: gfx1100)
+For HIP compilation flags and packaging steps, see [BUILDING.md](../../BUILDING.md).
 
-```bash
-hipcc -x hip -O3 -fPIC -std=c++17 --offload-arch=gfx1100 \
-  -D__HIP_PLATFORM_AMD__=1 -DGPUBIO_USE_HIP=1 \
-  -Ibackend/cuda_hip/include -Ibackend/cuda_hip/kernels \
-  -c backend/cuda_hip/src/cuda_hip_align_backend.cu \
-  -o build_hip/cuda_hip_align_backend.o
-ar rcs build_hip/libgpubio_hip_backend.a build_hip/cuda_hip_align_backend.o
+## Runtime options
 
-cd star_gpu/source
-rm -f StarMetalPipeline.o STAR
-make -j"$(nproc)" \
-  CXXFLAGSextra="-O3 -march=native -I$OLDPWD/include -I$OLDPWD/star_bridge -std=c++17" \
-  LDFLAGSextra="$OLDPWD/../../build_hip/libgpubio_hip_backend.a -L/opt/rocm/lib -Wl,-rpath,/opt/rocm/lib -lamdhip64 -ldl -fopenmp" \
-  STAR
-cp STAR ../../STAR_gpu
-```
-
-## Runtime notes
-
-- GPU is on by default (`--useMetal Yes`); pass `--useMetal No` for pure CPU.
-- Select a GPU with `--gpuDevice N` or `CUDA_VISIBLE_DEVICES` / `HIP_VISIBLE_DEVICES`.
-- Optional memory-tier override for testing: `GPUBIO_CUDA_TIER=full|hybrid50|hybrid25|mapped`.
-- All 407 upstream STAR 2.7.11b parameters are preserved; additive parameters are `useMetal` (default `Yes`), `gpuDevice` (default `-1`), and Linux-only `fast` (default `No` = strict 0-DIFF).
+- GPU is on by default. Pass `--useMetal No` to run pure CPU.
+- `--gpuDevice N` selects a specific card; `--gpuDevice -1` is the default.
+- `--fast Yes` (Linux only) enables extra GPU fast paths and skips a redundant zero-window CPU re-stitch pass. Default is `No`.
+- For testing memory tiers manually, `GPUBIO_CUDA_TIER` accepts `full`, `hybrid50`, `hybrid25`, or `mapped`.
 
 ## Reports
 
-- [Mac port & 8-dataset 0-DIFF report](docs/MAC_PORT_20261221.md)
-- [AMD HIP RX 7900 XTX verification](docs/AMD_HIP_V015_20261221.md)
+- [Benchmark and validation summary](docs/BENCHMARK_SUMMARY.md)
+- [HIP verification on RX 7900 XTX](docs/AMD_HIP_V015_20261221.md)
 
 ## License
 
-`MITNC-1.0` (`LicenseRef-MITNC-1.0`) — see [../../LICENSE](../../LICENSE) and [../../LICENSES/](../../LICENSES/) for upstream STAR and htslib MIT notices.
+`MITNC-1.0` (`LicenseRef-MITNC-1.0`), see [LICENSE](../../LICENSE). Upstream STAR and htslib remain under MIT ([LICENSES/](../../LICENSES/)).

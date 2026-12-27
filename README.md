@@ -1,37 +1,37 @@
 # STAR_gpu
 
-**STAR_gpu** is a drop-in GPU-accelerated build of **STAR 2.7.11b** for RNA-seq and STARsolo alignment, supporting **NVIDIA CUDA**, **AMD ROCm HIP**, and **Apple Silicon Metal**.
+STAR_gpu is a GPU-accelerated build of [STAR](https://github.com/alexdobin/STAR) 2.7.11b for bulk RNA-seq and STARsolo, running on NVIDIA CUDA, AMD ROCm HIP, and Apple Silicon Metal.
 
-It aims for **strict 0-DIFF** output parity with upstream STAR by default: all 407 upstream parameters keep their original names, defaults, and semantics. GPU acceleration runs automatically without extra flags; whenever a read or option cannot be proven exact on GPU, STAR_gpu falls back to the exact upstream CPU path. An optional `--fast Yes` mode (Linux CUDA/HIP only) trades tiny multimapper tie / label differences for extra speed.
+It accepts the same command-line options as STAR 2.7.11b and keeps all 407 upstream parameter names and defaults. By default it matches upstream CPU STAR output on the benchmark suite below. When a read or an option cannot be handled exactly on the GPU, STAR_gpu runs that part on the upstream CPU code.
 
-## Download (prebuilt binaries)
+## Download
 
-**Releases page:** https://github.com/lovivi/STAR_gpu/releases/tag/v0.1.6-starsolo-gpu-stargpu
+Prebuilt binaries are on the [GitHub Releases page](https://github.com/lovivi/STAR_gpu/releases/tag/v0.1.6-starsolo-gpu-stargpu):
 
-Click a bundle name below to download it directly:
-
-| Bundle (click to download) | Supported GPUs / architectures | Runtime requirements |
+| Bundle | Contents | Requirements |
 | :--- | :--- | :--- |
-| [`STAR_gpu-0.1.6-linux-x86_64.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-linux-x86_64.tar.gz) | **Unified Linux package (NVIDIA + AMD in one bundle)** — auto-selects the right engine at startup: NVIDIA multi-arch CUDA 12 (`sm_80`, `sm_86`, `sm_89`, `sm_90` + PTX) **or** AMD 6-ISA HIP fat binary (`gfx1100`, `gfx1101`, `gfx1102`, `gfx1103`, `gfx1200`, `gfx1201` covering RX 7900 XTX, 7800 XT, 9070, 9060 XT). Manual override via `STAR_GPU_BACKEND=cuda` or `hip`. | NVIDIA driver (CUDA 12 compatible) **or** AMD `amdgpu` kernel driver; x86-64 CPU with AVX2 + FMA. Runtime libraries bundled for both. |
-| [`STAR_gpu-0.1.6-macos-arm64-metal.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-macos-arm64-metal.tar.gz) | **macOS Apple Silicon universal (`arm64`, Metal)**: works on all M1 / M2 / M3 / M4 Macs running **macOS 12.0+** (`minos=12.0`, deployment target rebuilt). | Bundles `minos=12.0` `libomp.dylib` (rpath configured). Metal GPU mode supports `SAsparseD=1` dense indexes. |
-| [`STAR_gpu-0.1.6-source.tar.gz`](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-source.tar.gz) | Host source integration bundle (`star_gpu/source` + `metal_host/StarMetalPipeline.cpp`) for self-compilation. | Requires toolchain (see Build from source). |
+| [STAR_gpu-0.1.6-linux-x86_64.tar.gz](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-linux-x86_64.tar.gz) | Linux x86-64 package with both CUDA and HIP engines. It runs the CUDA engine on NVIDIA GPUs and the HIP engine on AMD GPUs. CUDA cubins cover `sm_80`, `sm_86`, `sm_89`, and `sm_90` plus PTX. The HIP binary covers `gfx1100`, `gfx1101`, `gfx1102`, `gfx1103`, `gfx1200`, and `gfx1201`. | NVIDIA driver (CUDA 12 compatible) or AMD `amdgpu` kernel driver, and an x86-64 CPU with AVX2 and FMA. Runtime libraries are included. |
+| [STAR_gpu-0.1.6-macos-arm64-metal.tar.gz](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-macos-arm64-metal.tar.gz) | Apple Silicon (`arm64`) binary using the Metal backend, built for macOS 12.0 and later. | Apple M1, M2, M3, or M4 Mac. `libomp.dylib` is included. Works with dense `SAsparseD=1` indexes. |
+| [STAR_gpu-0.1.6-source.tar.gz](https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-source.tar.gz) | Host source bundle (`star_gpu/source` and `metal_host/StarMetalPipeline.cpp`) for building from source. | See [Build from source](#build-from-source). |
 
-### Quick start (no compilation needed)
+The Linux binary picks its engine from the device nodes present on the machine (`/dev/nvidiactl` for NVIDIA, `/dev/kfd` for AMD). You can force an engine by setting `STAR_GPU_BACKEND=cuda` or `STAR_GPU_BACKEND=hip`.
+
+### Quick start
 
 ```bash
-# Linux (NVIDIA or AMD, one bundle): auto-selects CUDA or HIP engine automatically
+# Linux (works with either NVIDIA or AMD GPUs)
 curl -LO https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-linux-x86_64.tar.gz
 tar -xzf STAR_gpu-0.1.6-linux-x86_64.tar.gz
 export PATH="$PWD/STAR_gpu-0.1.6-linux-x86_64/bin:$PATH"
 
-STAR --version    # -> 2.7.11b (STAR_gpu)
+STAR --version    # 2.7.11b (STAR_gpu)
 ```
 
-Each prebuilt bundle contains `bin/STAR_gpu`, a `bin/STAR -> STAR_gpu` symlink, bundled runtime libraries (`cuda/lib/` and `hip/lib/` in the unified Linux bundle; `lib/` in the macOS bundle), `README.txt`, and `SHA256SUMS`. Verify integrity after unpacking with `(cd STAR_gpu-0.1.6-* && sha256sum -c SHA256SUMS)`. No CUDA Toolkit, ROCm userspace install, Python, or htslib install is required at runtime.
+Each archive contains `bin/STAR_gpu` and a `bin/STAR` symlink to it, `README.txt`, and `SHA256SUMS`, together with the runtime libraries it needs (`cuda/lib` and `hip/lib` on Linux, `lib` on macOS). You can check the files with `sha256sum -c SHA256SUMS` inside the unpacked directory. No CUDA Toolkit, ROCm userspace install, or htslib install is needed to run the prebuilt binaries.
 
 ## Usage
 
-Use the exact same command line you already use for STAR:
+Run it with the same arguments you would pass to STAR:
 
 ```bash
 STAR --runThreadN 16 \
@@ -40,99 +40,97 @@ STAR --runThreadN 16 \
   --outSAMtype BAM SortedByCoordinate --quantMode GeneCounts
 ```
 
-GPU acceleration is enabled by default. Three extra options are available:
+GPU acceleration is on by default. Three additional options are available:
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
-| `--useMetal Yes\|No` | `Yes` | `Yes` enables GPU acceleration; `No` forces the upstream CPU code path. |
-| `--gpuDevice N` | `-1` | `-1` = automatic (honors `CUDA_VISIBLE_DEVICES` / `HIP_VISIBLE_DEVICES`, or device 0). `N >= 0` selects GPU `N` before warmup. Invalid/unavailable indices exit cleanly with code 102. |
-| `--fast Yes\|No` | `No` | Linux CUDA/HIP only. `No` (default) keeps strict 0-DIFF with upstream STAR. `Yes` enables balanced GPU fast-path direct emission (`fast_ok=1/2/5` + merged pairs) and skips a redundant zero-window CPU re-stitch probe, allowing small multimapper tie / `0x100` primary-secondary label differences. Advanced users can pass an integer mask `0..31` (bits: 1=contig, 2=sjdb, 4=novel, 8=multi-window, 16=merged). |
+| `--useMetal Yes\|No` | `Yes` | `Yes` uses the GPU. `No` uses the upstream CPU path. |
+| `--gpuDevice N` | `-1` | `-1` selects the default GPU (honors `CUDA_VISIBLE_DEVICES` or `HIP_VISIBLE_DEVICES`). `N >= 0` uses GPU `N`. If the requested device does not exist, STAR exits with code 102. |
+| `--fast Yes\|No` | `No` | Linux CUDA and HIP builds only. `No` keeps exact parity with upstream STAR. `Yes` lets the GPU emit alignments directly for contiguous reads, annotated-junction reads, multi-window cases, and merged pairs (`fast_ok` 1, 2, and 5). This skips some CPU stitching and changes how a small number of multimapper ties or primary/secondary (`0x100`) flags are chosen. You can also pass a bitmask from 0 to 31 to select which cases are allowed (`1` contiguous, `2` SJDB, `4` novel splice, `8` multi-window, `16` merged). Not available on macOS Metal builds. |
 
-### Automatic CPU fallback and diagnostics
+### When STAR_gpu falls back to CPU
 
-| Condition | Behavior |
+| Condition | What happens |
 | :--- | :--- |
-| No usable GPU / driver not initialized / invalid `*_VISIBLE_DEVICES` | Logs a warning and runs the exact CPU path. |
-| CPU lacks AVX2/FMA | Clear fatal error (exit code 102) instead of an illegal-instruction crash. |
-| Unsupported GPU options (`--var`, `--wasp`, 2-pass pass 1, SuperTranscriptome, `--outFilterBySJout`, `--outSAMorder PairedKeepInputOrder`, CellRanger4, BAM input, non-10x STARsolo) | Logs `GPU path not used: <reason>` and runs upstream CPU STAR. |
-| Insufficient GPU VRAM | Automatically steps down through Full-Resident, Hybrid-Paged SA, and Zero-Copy Mapped SA memory tiers. If index/slot VRAM preallocation still fails, switches cleanly inside the pipeline to exact host CPU alignment (`mapOneRead`, strict 0-DIFF) instead of deadlocking or crashing. |
-| Reads whose alignment cannot be proven exact on GPU | Falls back per read to exact CPU stitching and multimapper selection. |
+| No working GPU, missing driver, or empty `CUDA_VISIBLE_DEVICES` / `HIP_VISIBLE_DEVICES` | Prints a warning and runs the CPU code. |
+| CPU without AVX2/FMA | Exits with code 102 and an error message (avoids an illegal-instruction crash). |
+| Options not supported on GPU (`--var`, `--wasp`, two-pass pass 1, SuperTranscriptome, `--outFilterBySJout`, `--outSAMorder PairedKeepInputOrder`, CellRanger4, BAM input, non-10x STARsolo) | Logs the reason in `Log.out` and runs upstream CPU STAR. |
+| Not enough GPU memory for the index | Tries smaller GPU memory tiers (FullResident, then Hybrid SA, then mapped SA). If preallocation still fails, it runs host-side exact alignment (`mapOneRead`) for all reads and still finishes normally. |
+| Reads that fail GPU checks | Re-aligned on CPU with the standard STAR stitching and multimapper selection. |
 
 ## Benchmarks
 
-Baseline and same-machine comparisons are warm-cache wall times in seconds; parentheses show speedup versus the CPU baseline of the same platform. CPU baselines: Linux AMD Ryzen 9 9950X (16 threads) and Mac M1 Max (10 threads). GPU columns correspond to: **Parabricks 4.7.1** (1× RTX 4090 D), **STAR_gpu CUDA** (RTX 4090 D), **STAR_gpu HIP** (RX 7900 XTX), and **STAR_gpu Metal** (Apple M1 Max).
+Numbers below are warm-cache wall times in seconds, with speedup over the CPU baseline on the same machine in parentheses. CPU baselines are a Ryzen 9 9950X with 16 threads (Linux) and an M1 Max with 10 threads (macOS). GPU columns use an RTX 4090 D (`STAR_gpu CUDA`), an RX 7900 XTX (`STAR_gpu HIP`), or an M1 Max (`STAR_gpu Metal`). Parabricks 4.7.1 is included as a reference; it bundles STAR 2.7.2a and is not a 0-DIFF baseline.
 
 | Dataset | Reads / Layout | STAR CPU (Linux, 16T) | STAR CPU (Mac, 10T) | Parabricks 4.7.1 | STAR_gpu CUDA | STAR_gpu HIP | STAR_gpu Metal |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Full GEM-X Melanoma (top100k) | 746.9M reads (10x 3') | 1976 s | — | 3967 s | **494.2 s (4.00×)** | — | — |
-| Full 3B PBMC (3M whitelist) | 300.7M reads (10x 3') | 1337 s | — | 2460 s | **334.7 s (4.00×)** | — | — |
-| Yeast `SRR30570751` | 12.29M pairs (PE150) | 282.3 s | 661 s | — | **149 s (1.89×)** | **238 s** ᵃ | **152 s (4.35×)** |
-| TAIR10 `SRR4420293` | 16.47M pairs (PE100) | 673.0 s | 1880 s | — | — | **74 s** ᵃ | **199 s (9.45×)** |
-| Mouse `DRR091092` | 11.62M pairs (PE100) | 276.6 s | 218 s | — | **66 s (4.19×)** | **41.1 s** ᵃ | **57 s (3.82×)** |
-| Human `HCC1395_391k` | 390.6K pairs (PE150) | 37.3 s | 11 s | — | **7 s (5.33×)** | — | **4 s (2.75×)** |
-| Human `HCC1395_2.17M` | 2.17M pairs (PE150) | 71.0 s | 57 s | — | **13 s (5.46×)** | — | **13 s (4.38×)** |
-| Human `SRR628584` | 10.57M pairs (PE101) | 96.07 s | 217 s | 265.9 s | **23.10 s (4.16×)** | **61.75 s** ᶜ | **29 s (7.48×)** |
-| Human `SRR628582` | 14.32M pairs (PE101) | 126.19 s | 195 s | 292.4 s | **30.11 s (4.19×)** | **100.25 s** ᶜ | **41 s (4.76×)** |
-| Human `SRR628589` | 18.13M pairs (PE101) | 174.34 s | 296 s | 280.1 s | **45.68 s (3.82×)** | **110.75 s** ᶜ | **82 s (3.61×)** |
-| 32M Tumor (clean BAMsort) | 64.0M reads (PE150) | 596–686 s | — | 569–895 s | **97–109 s (5.8–7.1×)** | — | — |
-| 32MB Tumor 2M (BAM Sorted) | 2.0M pairs (PE150) | 11.6 s | 28.95 s | — | **3.2 s (3.63×)** | **2.46 s (5.32×)** | **23.86 s (1.21×)** |
-| 32MB Tumor 500K | 500K pairs (PE150) | 3.8 s | 10.27 s | — | **2.1 s (1.81×)** | **1.30 s (3.36×)** | **7.36 s (1.40×)** |
-| STARsolo 500K (3M whitelist) | 500K pairs (PE150) | 53.7 s | 143.84 s | — | **13.2 s (4.07×)** | **14.68 s (1.96×)** | **37.16 s (3.87×)** |
-| PRJNA182344 500K | 500K pairs (PE150) | 30.3 s | 25.31 s | — | **7.8 s (3.9×)** | **10.45 s (2.90×)** | **16.28 s (1.55×)** |
-| GEM-X 20M subset (top100k) | 20.0M reads (10x 3') | 287.1 s | 132.3 s | — | **21.1 s (13.6×)** ᵇ | **32.15 s** ᵃ | — |
+| Full GEM-X Melanoma (top100k) | 746.9M reads (10x 3') | 1976 s | — | 3967 s | 494.2 s (4.00×) | — | — |
+| Full 3B PBMC (3M whitelist) | 300.7M reads (10x 3') | 1337 s | — | 2460 s | 334.7 s (4.00×) | — | — |
+| Yeast `SRR30570751` | 12.29M pairs (PE150) | 282.3 s | 661 s | — | 149 s (1.89×) | 238 s ᵃ | 152 s (4.35×) |
+| TAIR10 `SRR4420293` | 16.47M pairs (PE100) | 673.0 s | 1880 s | — | — | 74 s ᵃ | 199 s (9.45×) |
+| Mouse `DRR091092` | 11.62M pairs (PE100) | 276.6 s | 218 s | — | 66 s (4.19×) | 41.1 s ᵃ | 57 s (3.82×) |
+| Human `HCC1395_391k` | 390.6K pairs (PE150) | 37.3 s | 11 s | — | 7 s (5.33×) | — | 4 s (2.75×) |
+| Human `HCC1395_2.17M` | 2.17M pairs (PE150) | 71.0 s | 57 s | — | 13 s (5.46×) | — | 13 s (4.38×) |
+| Human `SRR628584` | 10.57M pairs (PE101) | 96.07 s | 217 s | 265.9 s | 23.10 s (4.16×) | 61.75 s ᶜ | 29 s (7.48×) |
+| Human `SRR628582` | 14.32M pairs (PE101) | 126.19 s | 195 s | 292.4 s | 30.11 s (4.19×) | 100.25 s ᶜ | 41 s (4.76×) |
+| Human `SRR628589` | 18.13M pairs (PE101) | 174.34 s | 296 s | 280.1 s | 45.68 s (3.82×) | 110.75 s ᶜ | 82 s (3.61×) |
+| 32M Tumor (clean BAMsort) | 64.0M reads (PE150) | 596–686 s | — | 569–895 s | 97–109 s (5.8–7.1×) | — | — |
+| 32MB Tumor 2M (BAM Sorted) | 2.0M pairs (PE150) | 11.6 s | 28.95 s | — | 3.2 s (3.63×) | 2.46 s (5.32×) | 23.86 s (1.21×) |
+| 32MB Tumor 500K | 500K pairs (PE150) | 3.8 s | 10.27 s | — | 2.1 s (1.81×) | 1.30 s (3.36×) | 7.36 s (1.40×) |
+| STARsolo 500K (3M whitelist) | 500K pairs (PE150) | 53.7 s | 143.84 s | — | 13.2 s (4.07×) | 14.68 s (1.96×) | 37.16 s (3.87×) |
+| PRJNA182344 500K | 500K pairs (PE150) | 30.3 s | 25.31 s | — | 7.8 s (3.9×) | 10.45 s (2.90×) | 16.28 s (1.55×) |
+| GEM-X 20M subset (top100k) | 20.0M reads (10x 3') | 287.1 s | 132.3 s | — | 21.1 s (13.6×) ᵇ | 32.15 s ᵃ | — |
 
-Notes on benchmark scope and comparability:
-- Unless marked otherwise, benchmarks use a heavy CLI profile: `--outSAMtype BAM SortedByCoordinate --quantMode GeneCounts --chimSegmentMin 15 --chimMultimapNmax 20 --chimOutType Junctions --peOverlapNbasesMin 12 --peOverlapMMp 0.1`. `—` = not measured on that hardware.
-- All `STAR_gpu` and `STAR CPU` cells were verified to match upstream STAR (L1 text/Junction/GeneCounts/Solo outputs and per-record BAM parity; see validation summary below). Parabricks 4.7.1 is a vendor reference (bundles STAR 2.7.2a, outputs coordinate-sorted BAMs with its own parameter profile) and is **not** a 0-DIFF baseline.
-- `ᵃ` Measured on an AMD Ryzen 7 9800X3D host (8 threads); different host from the Linux 16T CPU baseline, so cross-host speedup ratios are omitted.
-- `ᵇ` Measured with the GRCh38 GENCODE v47 `SAsparseD=1` index; the HIP cell for this row used `SAsparseD=2`.
-- `ᶜ` Measured on an Intel i5-14600K host with a matching same-host CPU baseline (no ratio shown here).
-- `Metal` scope: bulk RNA-seq and STARsolo (`CB_UMI_Simple` with separate barcode read) on dense `SAsparseD=1` genome indexes. Sparse-SA indexes (`SAsparseD>=2`) automatically use the exact CPU path on Metal.
-- `--fast` mode (Linux CUDA/HIP only, opt-in): default benchmarks above use `--fast No` (strict 0-DIFF). With `--fast Yes`, on a 10M-pair human clinical load (M72) and 16 threads, a local RTX 4090 D measured **4.18×** speedup on `BAM Sorted + GeneCounts` (0 coordinate differences vs upstream CPU) and **4.99×** on a heavy chimeric + `peOverlap` load (**~2 ppm** alignment coordinate differences, 13 genes differing by 64 total gene-count reads). Note: `--fast` is not currently supported on macOS Metal builds.
-- 16 GB GPU memory-tier note (HIP): human `SAsparseD=2` (~18 GB total) exceeds 16 GB VRAM and falls into Hybrid SA paging (PCIe bound). Using a sparser index such as `--genomeSAsparseD 3` (~12.5 GB total) fits entirely in 16 GB FullResident VRAM: on RX 9060 XT (`gfx1200`, 8–16 threads) with `--fast No` we measured **2.70–2.78×** speedup with strict 0-DIFF (on `SAsparseD=3`, CPU and GPU run the identical index). For the strictest sensitivity parity with default STAR, keep `SAsparseD=1` (or compare only CPU and GPU on the same index).
+Notes on these measurements:
+
+- Unless marked otherwise, rows use `--outSAMtype BAM SortedByCoordinate --quantMode GeneCounts --chimSegmentMin 15 --chimMultimapNmax 20 --chimOutType Junctions --peOverlapNbasesMin 12 --peOverlapMMp 0.1` with `--fast No` (the default). `—` means not measured on that hardware.
+- For the `STAR_gpu` and `STAR CPU` entries above, outputs were checked against upstream STAR 2.7.11b on the non-timing `Log.final` lines, `SJ.out.tab`, `ReadsPerGene.out.tab`, `Solo.out` where applicable, and BAM alignment records.
+- `ᵃ` Measured on a different host (Ryzen 7 9800X3D, 8 threads). Speedup ratios are omitted because that CPU differs from the 16-thread baseline.
+- `ᵇ` Measured with a GRCh38 GENCODE v47 `SAsparseD=1` index; the HIP cell used `SAsparseD=2`.
+- `ᶜ` Measured on an Intel i5-14600K host with its own matching CPU baseline (ratio not shown here).
+- Metal benchmarks use `SAsparseD=1` indexes. Sparse indexes (`SAsparseD >= 2`) run on CPU on macOS.
+
+Additional measurements with `--fast Yes` (Linux):
+
+- On a 10M-pair human clinical sample (M72) with 16 threads on an RTX 4090 D, `--fast Yes` took 25.74 s on `BAM Sorted + GeneCounts` (4.18× over upstream CPU; 0 coordinate differences) and 30.82 s on the heavy chimeric + `peOverlap` profile above (4.99× over 153.7 s CPU, with about 2 ppm of coordinates differing and 64 gene-count reads differing across 13 genes).
+- For 16 GB AMD cards, the human `SAsparseD=2` index (~18 GB) is too large for VRAM and runs in Hybrid mode. With `--genomeSAsparseD 3` (~12.5 GB index), the index fits in 16 GB VRAM. On an RX 9060 XT, using `--fast No` on the same `SAsparseD=3` index for CPU and GPU gave 2.70–2.78× speedup with exact 0-DIFF. Note that a `SAsparseD=3` index differs slightly from `SAsparseD=1` on multimapper assignments even between two CPU runs, so compare CPU and GPU on the same index.
 
 ## Build from source
 
-> **Full multi-architecture guide:** see **[BUILDING.md](BUILDING.md)** in this repository for complete source acquisition, GPU-architecture mapping tables, and self-build commands for multi-arch and single-arch NVIDIA CUDA, AMD HIP (all `gfx` targets), and Apple Silicon Metal (including macOS 12.0 deployment target builds).
+See [BUILDING.md](BUILDING.md) for full instructions and GPU architecture tables (CUDA, HIP, and Metal, including macOS 12.0 deployment targets).
 
-The repository contains the GPU kernels and build scripts (`backend/`, `mac_metal/`), **not** the full STAR 2.7.11b host source tree. To compile, first clone this repository and unpack the **source integration bundle** into it (it provides `./star_gpu/source` for CUDA/HIP and `./metal_host/StarMetalPipeline.cpp` for macOS):
+This repository holds the GPU kernels, build scripts, and source patches. You also need the `STAR_gpu-0.1.6-source.tar.gz` bundle from the Release, which contains the patched STAR 2.7.11b host source and htslib.
 
 ```bash
-# 1. Clone this repository (kernels, scripts, patches)
+# 1. Clone this repository and unpack the host source bundle inside it
 git clone https://github.com/lovivi/STAR_gpu.git
 cd STAR_gpu
-
-# 2. Download and unpack the STAR 2.7.11b host source bundle into the repo
 curl -fLO https://github.com/lovivi/STAR_gpu/releases/download/v0.1.6-starsolo-gpu-stargpu/STAR_gpu-0.1.6-source.tar.gz
 tar -xzf STAR_gpu-0.1.6-source.tar.gz
-# Creates ./star_gpu/source (CUDA/HIP host source) and ./metal_host/StarMetalPipeline.cpp (macOS host source)
-```
+# Unpacks ./star_gpu/source (CUDA/HIP) and ./metal_host/StarMetalPipeline.cpp (macOS)
 
-After completing steps 1–2 above, you can use the scripted builds:
-
-```bash
-# NVIDIA multi-arch CUDA (sm_80, sm_86, sm_89, sm_90 + PTX; single target: ARCH=sm_89 etc.)
+# 2a. Scripted CUDA build (multi-arch; produces ./STAR_gpu)
 ARCH=multi bash backend/cuda_hip/scripts/build_star_gpu.sh --force-cuda
-# Produces ./STAR_gpu (with STAR -> STAR_gpu symlink). For AMD HIP or macOS scripted builds, see BUILDING.md.
 ```
 
-### Linux — NVIDIA CUDA
+For manual builds, follow the sections below from inside the directory after steps 1–2 above.
 
-Prerequisites: `g++` with OpenMP, `make`, `python3`, `zlib` development headers (`zlib1g-dev`), `xxd` (`apt install xxd` or `vim-common`), and the **CUDA 12 Toolkit** (`nvcc`). All CPU code targets portable AVX2+FMA (no AVX-512 requirement).
+### Linux: CUDA
+
+Dependencies: `g++` with OpenMP, `make`, `python3`, `zlib1g-dev`, `xxd` (`apt install xxd` or `vim-common`), and the CUDA 12 Toolkit (`nvcc`).
 
 ```bash
 R="$PWD"
 
-# 1. Compile the CUDA backend static library
+# 1. Compile the CUDA backend library (-arch=sm_89 for RTX 40; change to sm_80, sm_86, or sm_90 as needed)
 mkdir -p build_cuda
 nvcc -O3 -std=c++17 -arch=sm_89 -Xcompiler -fPIC -DGPUBIO_ENABLE_CUDA=1 \
   -I"$R/backend/cuda_hip/include" -I"$R/backend/cuda_hip/kernels" \
   -c "$R/backend/cuda_hip/src/cuda_hip_align_backend.cu" \
   -o "$R/build_cuda/cuda_hip_align_backend.o"
 ar rcs "$R/build_cuda/libgpubio_cuda_hip_backend.a" "$R/build_cuda/cuda_hip_align_backend.o"
-# Change -arch=sm_89 to match your GPU if needed (e.g. sm_80 for A100, sm_86 for RTX 3090, sm_90 for H100).
 
-# 2. Compile and link STAR (uses host source from star_gpu/source)
+# 2. Build STAR
 cd "$R/star_gpu/source"
 sed -i 's/-march=native/-mavx2 -mfma -mtune=generic/g' htslib/Makefile
 make -j"$(nproc)" \
@@ -143,21 +141,20 @@ make -j"$(nproc)" \
   GIT_BRANCH_COMMIT_DIFF="-D'GIT_BRANCH_COMMIT_DIFF=\"STAR_gpu-source\"'" \
   STAR
 
-# 3. Binary is star_gpu/source/STAR
 ./STAR --version
 ```
 
-Alternatively, the scripted build `bash backend/cuda_hip/scripts/build_star_gpu.sh` uses the same layout (`star_gpu/source`) and also produces `./STAR_gpu` with a `STAR` symlink (the script honors `CUDA_HOME` (default `/usr/local/cuda`) and `ARCH` (default `sm_89`, e.g. `CUDA_HOME=/usr/local/cuda ARCH=sm_90 bash backend/cuda_hip/scripts/build_star_gpu.sh`)). To create a self-contained tarball with `libcudart` bundled, run `bash backend/cuda_hip/scripts/package_star_gpu.sh`.
+The script `backend/cuda_hip/scripts/build_star_gpu.sh` performs the same steps (honoring `CUDA_HOME` and `ARCH`). Avoid `-march=native` if you want the binary to run on CPUs other than the build machine.
 
-### Linux — AMD ROCm HIP (example: gfx1100)
+### Linux: AMD ROCm HIP (example: gfx1100)
 
-Prerequisites: ROCm (with `hipcc` and `libamdhip64`, tested with ROCm 7.2), OpenMP, zlib development headers, and `xxd` (`apt install xxd` or `vim-common`). On a fresh unpack of `source.tar.gz` the `make` command generates `parametersDefault.xxd` automatically via `xxd`; if rebuilding over an existing tree, run `rm -f STAR *.o` and `make -C htslib lib-static` first.
+Dependencies: ROCm 7.2 (`hipcc` and `libamdhip64`), OpenMP, zlib headers, and `xxd`.
 
 ```bash
 R="$PWD"
 mkdir -p "$R/build_hip"
 
-# 1. Compile the HIP backend static library (multi-arch example: --offload-arch=gfx1100,gfx1101,gfx1102,gfx1103,gfx1200,gfx1201)
+# 1. Compile the HIP backend library (pass one or more --offload-arch targets)
 hipcc -x hip -O3 -fPIC -std=c++17 --offload-arch=gfx1100 \
   -D__HIP_PLATFORM_AMD__=1 -DGPUBIO_USE_HIP=1 \
   -I"$R/backend/cuda_hip/include" -I"$R/backend/cuda_hip/kernels" \
@@ -165,7 +162,7 @@ hipcc -x hip -O3 -fPIC -std=c++17 --offload-arch=gfx1100 \
   -o "$R/build_hip/cuda_hip_align_backend.o"
 ar rcs "$R/build_hip/libgpubio_hip_backend.a" "$R/build_hip/cuda_hip_align_backend.o"
 
-# 2. Link STAR against ROCm libraries
+# 2. Build STAR
 cd "$R/star_gpu/source"
 make -j"$(nproc)" \
   CXXFLAGS_SIMD="-fopenmp" \
@@ -178,22 +175,22 @@ make -j"$(nproc)" \
 ./STAR --version
 ```
 
-### macOS — Apple Silicon Metal
+### macOS: Apple Silicon Metal
 
-Prerequisites: Xcode Command Line Tools, Homebrew `cmake` and `libomp` (`brew install cmake libomp`). Metal on macOS accelerates dense `SAsparseD=1` indexes; sparse-SA indexes run on CPU for guaranteed 0-DIFF.
+Dependencies: Xcode Command Line Tools, `cmake` and `libomp` from Homebrew (`brew install cmake libomp`), and `xxd` (included with macOS or via `vim`).
 
 ```bash
 R="$PWD"
 
-# 1. Use the macOS Metal host pipeline (includes STARsolo support)
+# 1. Use the Metal host pipeline
 cp "$R/metal_host/StarMetalPipeline.cpp" "$R/star_gpu/source/StarMetalPipeline.cpp"
 
-# 2. Build the Metal backend (embeds the Metal shader header; no runtime header-path dependency)
+# 2. Build the Metal backend (Metal shaders are embedded in the binary)
 cmake -S "$R/mac_metal" -B "$R/build_mac" -DCMAKE_BUILD_TYPE=Release \
   -DSTAR_SRC_DIR="$R/star_gpu/source" -DSTAR_CORE_LIB="$R/build_mac/libstar_core.a"
 cmake --build "$R/build_mac" --target gpubio_metal_backend -j10
 
-# 3. Compile and link STAR using the included OpenMP compiler wrapper
+# 3. Build STAR
 cd "$R/star_gpu/source"
 make -C htslib lib-static -j10
 xxd -i parametersDefault > parametersDefault.xxd
@@ -209,28 +206,24 @@ make -j10 CXX="$WRAP" CXXFLAGS_SIMD="" \
 ./STAR --version
 ```
 
-To run without installing Homebrew libomp separately, place `libomp.dylib` next to the binary under `../lib/` and add an rpath (the prebuilt macOS bundle already has this configured).
+## Validation
 
-## Validation summary
+- Default runs (`fast No`) were compared against upstream STAR 2.7.11b on CUDA (RTX 4090 D), HIP (RX 7900 XTX, RX 7800 XT, RX 9060 XT), and Metal (M1 Max), checking `Log.final` non-timing lines, `SJ.out.tab`, `ReadsPerGene.out.tab`, `Solo.out`, and BAM records.
+- An 8-dataset suite across yeast, TAIR10, mouse, and human (HCC1395 and PRJNA182344 samples) was verified on both CUDA and Metal (209,259,008 BAM records, 0 alignment differences).
+- Large STARsolo inputs (GEM-X melanoma, 746,942,959 reads, and 10x 3B PBMC, 300,706,166 reads) matched upstream CPU STAR counts and matrices.
 
-- **Upstream CLI compatibility**: all 407 upstream STAR 2.7.11b parameters preserved with original defaults; optional extensions `useMetal` (default `Yes`), `gpuDevice` (default `-1`), and Linux-only `fast` (default `No` = strict 0-DIFF) added. 19-case CLI parameter matrix passes 0-DIFF.
-- **Strict 0-DIFF on CUDA and HIP**: verified on `SJ.out.tab`, `ReadsPerGene.out.tab`, `Chimeric.out.junction` (single-thread / non-tie cases), `Log.final.out` statistics, `Solo.out` matrices, and BAM records; 19-case parameter matrix and multi-species benchmarks pass.
-- **Mac `mac_metal` port**: 8 public datasets across yeast, TAIR10, mouse, and human (HCC1395 391k / 2.17M, SRR628584 / 582 / 589) — 209,259,008 BAM records, 100% L1 + L2 0-DIFF.
-- **Large-scale regression**: full GEM-X (746,942,959 reads) and full STARsolo 3B (300,706,166 reads) match CPU STAR output.
-- **AMD HIP (RX 7900 XTX, gfx1100, ROCm 7.2)**: operator parity plus 32MB 500K/2M, STARsolo 500K, PRJNA500K, GEM-X 20M, yeast, and TAIR10 benchmarks pass 0-DIFF.
+More detail:
 
-Detailed technical reports:
-- [`backend/cuda_hip/docs/BENCHMARK_SUMMARY.md`](backend/cuda_hip/docs/BENCHMARK_SUMMARY.md)
-- [`backend/cuda_hip/docs/MAC_PORT_20261221.md`](backend/cuda_hip/docs/MAC_PORT_20261221.md)
-- [`backend/cuda_hip/docs/AMD_HIP_V015_20261221.md`](backend/cuda_hip/docs/AMD_HIP_V015_20261221.md)
-- [`backend/cuda_hip/README.md`](backend/cuda_hip/README.md) (backend architecture)
+- [Benchmark and validation summary](backend/cuda_hip/docs/BENCHMARK_SUMMARY.md)
+- [HIP verification report (RX 7900 XTX)](backend/cuda_hip/docs/AMD_HIP_V015_20261221.md)
+- [Backend code overview](backend/cuda_hip/README.md)
 
 ## License
 
-STAR_gpu is licensed under the **MIT + NO CLAUDE License (`MITNC-1.0`)**, SPDX `LicenseRef-MITNC-1.0` — see [`LICENSE`](LICENSE).
+STAR_gpu is released under the MIT + NO CLAUDE license (`MITNC-1.0`, see [LICENSE](LICENSE)).
 
-- Grants MIT-style rights (use, modify, redistribute, and sell, including commercial use) to all parties **except Anthropic, PBC** (its affiliates, personnel acting on its behalf, crawlers, and training/evaluation pipelines), with text-and-data-mining rights reserved (EU DSM Art. 4(3) opt-out). This is a custom source-available license, not an OSI-approved open-source license.
-- Upstream [STAR 2.7.11b](https://github.com/alexdobin/STAR) (`Copyright (c) 2019 Alexander Dobin`) and htslib remain under their original **MIT** licenses, preserved in [`LICENSES/STAR-MIT.txt`](LICENSES/STAR-MIT.txt) and [`LICENSES/htslib-MIT.txt`](LICENSES/htslib-MIT.txt).
-- Bundled third-party runtime libraries (NVIDIA CUDA runtime, AMD ROCm libraries, `libomp`) remain subject to their respective upstream licenses.
+It grants MIT-like permissions to everyone except Anthropic, PBC (including its affiliates, personnel, and automated crawlers or training/evaluation pipelines). It is not an OSI-approved license. See `LICENSE` for the exact legal text.
 
-GPU backend & STAR_gpu modifications: Copyright (c) 2026 Song Jie (STAR_gpu contributors).
+Upstream STAR 2.7.11b and htslib remain under their MIT licenses ([LICENSES/STAR-MIT.txt](LICENSES/STAR-MIT.txt) and [LICENSES/htslib-MIT.txt](LICENSES/htslib-MIT.txt)). Bundled runtime libraries keep their own upstream licenses.
+
+GPU backend and STAR_gpu modifications: Copyright (c) 2026 Song Jie.

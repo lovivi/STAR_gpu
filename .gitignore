@@ -34,3 +34,4 @@ data/
 /mac_metal/FEASIBILITY_AND_DEV_PLAN.md
 /mac_metal/ROOFLINE_AND_BGZF_ANALYSIS.md
 /mac_metal/VERIFICATION_REPORT.md
+/backend/cuda_hip/docs/MAC_PORT_20261221.md
