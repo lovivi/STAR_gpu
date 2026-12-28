@@ -29,6 +29,34 @@ STAR --version    # 2.7.11b (STAR_gpu)
 
 Each archive contains `bin/STAR_gpu` and a `bin/STAR` symlink to it, `README.txt`, and `SHA256SUMS`, together with the runtime libraries it needs (`cuda/lib` and `hip/lib` on Linux, `lib` on macOS). You can check the files with `sha256sum -c SHA256SUMS` inside the unpacked directory. No CUDA Toolkit, ROCm userspace install, or htslib install is needed to run the prebuilt binaries.
 
+## Quick demo benchmark (about 5 minutes)
+
+You can verify the speedup and output parity on a GPU machine without downloading or building a large human index. The demo script downloads a small reference bundle (9 MB) and a prebuilt binary if needed, builds a 32 MB test index locally (~30 s), generates 6 million synthetic paired-end reads locally, and runs three modes side by side.
+
+On Linux x86-64 with a working NVIDIA or AMD GPU, one command is enough:
+
+```bash
+git clone https://github.com/lovivi/STAR_gpu.git
+cd STAR_gpu
+bash demo/run_demo.sh
+```
+
+If you already have a `STAR_gpu` binary (for example from the macOS bundle or your own build), pass its path:
+
+```bash
+bash demo/run_demo.sh /path/to/STAR_gpu -t 16
+```
+
+By default each mode runs 3 times and reports median wall time, speedup over CPU, and a parity check comparing `Log.final` non-timing lines, `SJ.out.tab`, and `ReadsPerGene.out.tab` (implemented in `demo/check_parity.py`, standard-library Python only). Useful options: `-t N` (threads), `--repeats N`, `--pairs N` (default 6,000,000).
+
+Reference result from an RTX 4090 D with 16 threads (`BAM SortedByCoordinate + GeneCounts`, 6M pairs; your numbers will vary by CPU and GPU):
+
+| Mode | Median wall time | Speedup vs CPU | Parity vs CPU |
+| :--- | ---: | ---: | :--- |
+| CPU (`--useMetal No`) | 26.52 s | 1.00× | reference |
+| GPU default (`--fast No`) | 9.64 s | 2.75× | PASS (0-DIFF) |
+| GPU (`--fast Yes`) | 8.88 s | 2.99× | `SJ` and `ReadsPerGene` unchanged (0 diff); 2 statistic lines in `Log.final` differ |
+
 ## Usage
 
 Run it with the same arguments you would pass to STAR:
@@ -220,10 +248,6 @@ More detail:
 
 ## License
 
-STAR_gpu is released under the MIT + NO CLAUDE license (`MITNC-1.0`, see [LICENSE](LICENSE)).
+STAR_gpu is released under the [MIT License](LICENSE) (Copyright (c) 2026 Song Jie and STAR_gpu contributors).
 
-It grants MIT-like permissions to everyone except Anthropic, PBC (including its affiliates, personnel, and automated crawlers or training/evaluation pipelines). It is not an OSI-approved license. See `LICENSE` for the exact legal text.
-
-Upstream STAR 2.7.11b and htslib remain under their MIT licenses ([LICENSES/STAR-MIT.txt](LICENSES/STAR-MIT.txt) and [LICENSES/htslib-MIT.txt](LICENSES/htslib-MIT.txt)). Bundled runtime libraries keep their own upstream licenses.
-
-GPU backend and STAR_gpu modifications: Copyright (c) 2026 Song Jie.
+Upstream STAR 2.7.11b (Copyright (c) 2019 Alexander Dobin) and htslib remain under their original MIT licenses, with notices kept in [LICENSES/STAR-MIT.txt](LICENSES/STAR-MIT.txt) and [LICENSES/htslib-MIT.txt](LICENSES/htslib-MIT.txt). Bundled third-party runtime libraries remain under their respective upstream licenses.

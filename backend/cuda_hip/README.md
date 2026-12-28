@@ -38,4 +38,4 @@ For HIP compilation flags and packaging steps, see [BUILDING.md](../../BUILDING.
 
 ## License
 
-`MITNC-1.0` (`LicenseRef-MITNC-1.0`), see [LICENSE](../../LICENSE). Upstream STAR and htslib remain under MIT ([LICENSES/](../../LICENSES/)).
+MIT, see [LICENSE](../../LICENSE). Upstream STAR and htslib remain under their original MIT licenses ([LICENSES/](../../LICENSES/)).
